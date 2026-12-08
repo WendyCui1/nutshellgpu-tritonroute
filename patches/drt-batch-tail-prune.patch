@@ -1,0 +1,73 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -854,8 +854,8 @@
+   }
+ 
+  public:
+-  template <typename IsClosed>
+-  bool prepareTop(IsClosed is_closed)
++  template <typename IsClosed, typename BatchStale>
++  bool prepareTop(IsClosed is_closed, BatchStale batch_stale)
+   {
+     static const bool filter_closed = [] {
+       const char* value = std::getenv("HW2_DRT_BUCKET_STALE");
+@@ -876,7 +876,7 @@
+       if (filter_closed) {
+         // A committed predecessor is never made unknown within an attempt.
+         // Search would discard these states after the pop anyway.
+-        const auto removed = std::erase_if(heap_, is_closed);
++        const auto removed = std::erase_if(heap_, batch_stale);
+         if (trace_) {
+           stale_ += removed;
+         }
+@@ -2569,12 +2569,48 @@
+     const auto has_committed_predecessor = [&](const auto& state) {
+       return getPrevAstarNodeDir({state.x(), state.y(), state.z()}) != frDirEnum::UNKNOWN;
+     };
++    // A non-goal state with a conflicting committed tail returns before
++    // expanding any neighbors. Within an attempt the committed direction
++    // stays fixed. Test this only when draining a deferred priority bucket.
++    static const bool check_tail = [] {
++      const char* indexed = std::getenv("HW2_DRT_INDEXED_NEIGHBORS");
++      const char* shared = std::getenv("HW2_DRT_SHARED_PARENT_COMMIT");
++      return indexed && indexed[0]=='1' && indexed[1]=='\0'
++             && shared && shared[0]=='1' && shared[1]=='\0';
++    }();
++    const bool bulk_tail = check_tail && useIntegerTraceback()
++                           && !ndr_ && !debug_ && !graphics_
++                           && drWorker_->getDRIter() < debugMazeIter
++                           && !dominance_limit;
++    struct TailCounters {
++      unsigned long long checked=0, removed=0;
++      ~TailCounters() {
++        if (checked) std::fprintf(stderr, "HW2_BATCH_TAIL checked=%llu removed=%llu\n",
++                                  checked, removed);
++      }
++    } tail_counts;
++    const auto batch_stale = [&](const CompactWavefrontState& state) {
++      if (has_committed_predecessor(state)) return true;
++      const auto oldest = static_cast<frDirEnum>(state.history() >> DIRBITSIZE);
++      if (!bulk_tail || oldest == frDirEnum::UNKNOWN) return false;
++      auto x=state.x(), y=state.y(), z=state.z();
++      // The router tests the goal before it checks the tail.
++      if (isDst(x,y,z)) return false;
++      getPrevGrid(x,y,z,static_cast<frDirEnum>(state.history() & 7u));
++      const auto previous = getPrevAstarNodeDir({x,y,z});
++      const bool dead = previous != frDirEnum::UNKNOWN && previous != oldest;
++      if (trace) {
++        ++tail_counts.checked;
++        tail_counts.removed += dead;
++      }
++      return dead;
++    };
+     const auto has_candidate = [&] {
+       if (active_compact_wavefront) {
+-        return active_compact_wavefront->prepareTop(has_committed_predecessor);
++        return active_compact_wavefront->prepareTop(has_committed_predecessor, batch_stale);
+       }
+       if (active_buffered_wavefront) {
+-        return active_buffered_wavefront->prepareTop(has_committed_predecessor);
++        return active_buffered_wavefront->prepareTop(has_committed_predecessor, has_committed_predecessor);
+       }
+       return !wavefront_.empty() && wavefront_.top().getCost() <= frontier_limit_;
+     };

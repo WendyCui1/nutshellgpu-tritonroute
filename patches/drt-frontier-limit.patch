@@ -1,0 +1,239 @@
+--- a/src/drt/src/dr/FlexGridGraph.h
++++ b/src/drt/src/dr/FlexGridGraph.h
+@@ -9,6 +9,7 @@
+ #include <cstring>
+ #include <fstream>
+ #include <iostream>
++#include <limits>
+ #include <map>
+ #include <set>
+ #include <string>
+@@ -1203,6 +1204,7 @@
+   float wrong_way_watermark_multiplier_ = 1.0f;
+   // temporary variables
+   FlexWavefront wavefront_;
++  frCost frontier_limit_ = std::numeric_limits<frCost>::max();
+   const std::vector<std::pair<frCoord, frCoord>>* halfViaEncArea_
+       = nullptr;  // std::pair<layer1area, layer2area>
+   // ndr related
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -43,6 +43,18 @@
+     return 2u;
+   }();
+   return numerator;
++}
++
++unsigned frontierSlackQuarters()
++{
++  static const unsigned slack = [] {
++    const char* value = std::getenv("HW2_DRT_FRONTIER_SLACK");
++    if (value && value[0] >= '1' && value[0] <= '4' && value[1] == '\0') {
++      return static_cast<unsigned>(value[0] - '0');
++    }
++    return 0u;
++  }();
++  return slack;
+ }
+ 
+ bool traceMazeSearch()
+@@ -248,7 +260,11 @@
+         nextWavefrontGrid.setParentId(currGrid.getId());
+         printExpansion(nextWavefrontGrid, "Pushing");
+       }
+-      wavefront_.push(nextWavefrontGrid);
++      // Commit the predecessor even if this candidate has a score above
++      // the frontier limit. The unbounded search commits at insertion.
++      if (nextWavefrontGrid.getCost() <= frontier_limit_) {
++        wavefront_.push(nextWavefrontGrid);
++      }
+     }
+   } else {
+     // add to wavefront
+@@ -257,7 +273,9 @@
+       nextWavefrontGrid.setParentId(currGrid.getId());
+       printExpansion(nextWavefrontGrid, "Pushing");
+     }
+-    wavefront_.push(nextWavefrontGrid);
++    if (nextWavefrontGrid.getCost() <= frontier_limit_) {
++      wavefront_.push(nextWavefrontGrid);
++    }
+   }
+   if (drWorker_->getDRIter() >= debugMazeIter) {
+     std::cout << "Creating " << nextWavefrontGrid.x() << " "
+@@ -947,79 +965,105 @@
+ 
+   const bool trace = traceMazeSearch();
+   unsigned long long expanded = 0;
+-  wavefront_.cleanup();
+-  // init wavefront
+-  odb::Point currPt;
+-  for (auto& idx : connComps) {
+-    if (isDst(idx.x(), idx.y(), idx.z())) {
+-      path.emplace_back(idx.x(), idx.y(), idx.z());
++  const auto attempt = [&](unsigned slack) {
++    expanded = 0;
++    wavefront_.cleanup();
++    // init wavefront
++    odb::Point currPt;
++    for (auto& idx : connComps) {
++      if (isDst(idx.x(), idx.y(), idx.z())) {
++        path.emplace_back(idx.x(), idx.y(), idx.z());
++        if (trace) {
++          emitMazePath(path, true, expanded);
++        }
++        return true;
++      }
++      getPoint(currPt, idx.x(), idx.y());
++      frCoord currDist = odb::Point::manhattanDistance(currPt, centerPt);
++      FlexWavefrontGrid currGrid(
++          idx.x(),
++          idx.y(),
++          idx.z(),
++          std::numeric_limits<frCoord>::max(),
++          std::numeric_limits<frCoord>::max(),
++          true,
++          std::numeric_limits<frCoord>::max(),
++          currDist,
++          0,
++          getEstCost(idx, dstMazeIdx1, dstMazeIdx2, frDirEnum::UNKNOWN));
++      if (ndr_ && router_cfg_->AUTO_TAPER_NDR_NETS) {
++        auto it = mazeIdx2TaperBox.find(idx);
++        if (it != mazeIdx2TaperBox.end()) {
++          currGrid.setSrcTaperBox(it->second);
++        }
++      }
++      if (debug_) {
++        currGrid.setId(curr_id_++);
++        printExpansion(currGrid, "Pushing");
++      }
++      wavefront_.push(currGrid);
++    }
++    if (slack && !wavefront_.empty()) {
++      const uint64_t seed_cost = wavefront_.top().getCost();
++      frontier_limit_ = saturateWatermarkCost(seed_cost + seed_cost * slack / 4 + 1000);
++    }
++    while (!wavefront_.empty() && wavefront_.top().getCost() <= frontier_limit_) {
++      auto currGrid = wavefront_.top();
++      if (debug_) {
++        printExpansion(currGrid, "Popping");
++      }
++      wavefront_.pop();
++      if (getPrevAstarNodeDir({currGrid.x(), currGrid.y(), currGrid.z()})
++          != frDirEnum::UNKNOWN) {
++        continue;
++      }
++      if (graphics_) {
++        graphics_->searchNode(this, currGrid);
++      }
++      if (drWorker_->getDRIter() >= debugMazeIter) {
++        std::cout << "Expanding " << currGrid.x() << " " << currGrid.y() << " "
++                  << currGrid.z() << " coords: " << xCoords_[currGrid.x()] << " "
++                  << yCoords_[currGrid.y()] << " cost " << currGrid.getCost()
++                  << " g " << currGrid.getPathCost() << "\n";
++      }
++      if (isDst(currGrid.x(), currGrid.y(), currGrid.z())) {
++        traceBackPath(currGrid, path, connComps, ccMazeIdx1, ccMazeIdx2);
++        if (trace) {
++          emitMazePath(path, true, expanded);
++        }
++        return true;
++      }
+       if (trace) {
+-        emitMazePath(path, true, expanded);
+-      }
++        ++expanded;
++      }
++      // expand and update wavefront
++      expandWavefront(
++          currGrid, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
++    }
++    if (trace && !slack) {
++      emitMazePath(path, false, expanded);
++    }
++    return false;
++  };
++  const unsigned slack = frontierSlackQuarters();
++  // The heap comparator omits the taper pointer. With no NDR or graphics,
++  // keys tied in every compared field have identical search behavior.
++  if (slack && !ndr_ && !debug_ && !graphics_
++      && heuristicWeightNumerator() == 2
++      && drWorker_->getDRIter() < debugMazeIter) {
++    const bool found = attempt(slack);
++    frontier_limit_ = std::numeric_limits<frCost>::max();
++    if (trace) {
++      std::fprintf(stderr, "HW2_DRT_FRONTIER_BOUNDED found=%d expanded=%llu\n", found, expanded);
++    }
++    if (found) {
+       return true;
+     }
+-    getPoint(currPt, idx.x(), idx.y());
+-    frCoord currDist = odb::Point::manhattanDistance(currPt, centerPt);
+-    FlexWavefrontGrid currGrid(
+-        idx.x(),
+-        idx.y(),
+-        idx.z(),
+-        std::numeric_limits<frCoord>::max(),
+-        std::numeric_limits<frCoord>::max(),
+-        true,
+-        std::numeric_limits<frCoord>::max(),
+-        currDist,
+-        0,
+-        getEstCost(idx, dstMazeIdx1, dstMazeIdx2, frDirEnum::UNKNOWN));
+-    if (ndr_ && router_cfg_->AUTO_TAPER_NDR_NETS) {
+-      auto it = mazeIdx2TaperBox.find(idx);
+-      if (it != mazeIdx2TaperBox.end()) {
+-        currGrid.setSrcTaperBox(it->second);
+-      }
+-    }
+-    if (debug_) {
+-      currGrid.setId(curr_id_++);
+-      printExpansion(currGrid, "Pushing");
+-    }
+-    wavefront_.push(currGrid);
+-  }
+-  while (!wavefront_.empty()) {
+-    auto currGrid = wavefront_.top();
+-    if (debug_) {
+-      printExpansion(currGrid, "Popping");
+-    }
+-    wavefront_.pop();
+-    if (getPrevAstarNodeDir({currGrid.x(), currGrid.y(), currGrid.z()})
+-        != frDirEnum::UNKNOWN) {
+-      continue;
+-    }
+-    if (graphics_) {
+-      graphics_->searchNode(this, currGrid);
+-    }
+-    if (drWorker_->getDRIter() >= debugMazeIter) {
+-      std::cout << "Expanding " << currGrid.x() << " " << currGrid.y() << " "
+-                << currGrid.z() << " coords: " << xCoords_[currGrid.x()] << " "
+-                << yCoords_[currGrid.y()] << " cost " << currGrid.getCost()
+-                << " g " << currGrid.getPathCost() << "\n";
+-    }
+-    if (isDst(currGrid.x(), currGrid.y(), currGrid.z())) {
+-      traceBackPath(currGrid, path, connComps, ccMazeIdx1, ccMazeIdx2);
+-      if (trace) {
+-        emitMazePath(path, true, expanded);
+-      }
+-      return true;
+-    }
+-    if (trace) {
+-      ++expanded;
+-    }
+-    // expand and update wavefront
+-    expandWavefront(
+-        currGrid, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
+-  }
+-  if (trace) {
+-    emitMazePath(path, false, expanded);
+-  }
+-  return false;
++    // An unsuccessful search has not touched the path or connected component.
++    // Re-run without a limit and with the same clean predecessor state.
++    resetPrevNodeDir();
++  }
++  return attempt(0);
+ }
+ 
+ }  // namespace drt

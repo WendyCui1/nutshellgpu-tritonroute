@@ -1,0 +1,23 @@
+{
+  "percent": {
+    "10": {
+      "wns": -586.38,
+      "tns": -577946.5,
+      "wirelength_um": 1957971,
+      "guides_sha256": "8e1d8ca819725551182876d4db2a202332ef2056fc545d41a55ab16c58863971"
+    },
+    "1": {
+      "wns": -586.38,
+      "tns": -577946.75,
+      "wirelength_um": 1957985,
+      "guides_sha256": "70c2ab140be8b62208962f6c7c336228fdd2fad593cac3f4b2d5d8b04be57a6c"
+    },
+    "30": {
+      "wns": -586.38,
+      "tns": -578795.94,
+      "wirelength_um": 1957916,
+      "guides_sha256": "e38bf7545f17c03e0ba4c2fae19ef0112506a85040a6ee3d3dc7d8151b661acf"
+    }
+  },
+  "original_guides_sha256": "8e1d8ca819725551182876d4db2a202332ef2056fc545d41a55ab16c58863971"
+}

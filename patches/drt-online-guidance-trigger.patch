@@ -1,0 +1,135 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -2501,8 +2501,17 @@
+   }
+ 
+   const bool trace = traceMazeSearch();
++  static const size_t online_threshold = [] {
++    const char* value = std::getenv("HW2_DRT_GUIDANCE_TRIGGER");
++    return value ? static_cast<size_t>(std::stoul(value)) : size_t{0};
++  }();
++  static thread_local unsigned long long traced_call = 0;
++  const auto trace_id = trace ? ++traced_call : 0;
++  bool interrupted = false;
+   unsigned long long expanded = 0;
+-  const auto attempt = [&](unsigned slack, frCost dominance_limit) {
++  const auto attempt = [&](unsigned slack, frCost dominance_limit,
++                           size_t probe_limit = 0, bool online_guidance = false) {
++    size_t remaining = probe_limit;
+     TargetGeometry target;
+     const auto target_mode = targetGeometryMode();
+     const bool enable_target = target_mode && !ndr_ && !debug_ && !graphics_
+@@ -2584,13 +2593,14 @@
+     diagnostic_potential=nullptr;
+     const bool selected_call=call==selected && !ndr_ && !slack && !dominance_limit
+                              && wrong_way_watermark_multiplier_==1.0f;
+-    if (selected_call && std::getenv("HW2_DRT_USE_POTENTIAL")) {
++    if (online_guidance || (selected_call && std::getenv("HW2_DRT_USE_POTENTIAL"))) {
+       auto start=std::chrono::steady_clock::now();
+       field.nx=xDim; field.ny=yDim;
+       const int plane=xDim*yDim;
+       const size_t total=static_cast<size_t>(plane)*zDim;
+       field.pages.resize((total+field.page_size-1)/field.page_size);
+-      const size_t budget=std::stoul(std::getenv("HW2_DRT_BOUND_BUDGET"));
++      const char* configured_budget=std::getenv("HW2_DRT_BOUND_BUDGET");
++      const size_t budget=configured_budget ? std::stoul(configured_budget) : 2048;
+       if (!budget || connComps.empty()) throw std::runtime_error("invalid reverse-search budget or source");
+       frMIdx x0=xDim,y0=yDim,z0=zDim,x1=0,y1=0,z1=0;
+       for (const auto& v:connComps) {
+@@ -2622,7 +2632,8 @@
+         queue.emplace(field.guide(x,y,z),i);
+         ++goals;
+       }
+-      while(!queue.empty()) {
++      bool consistent = true;
++      while(consistent && !queue.empty()) {
+         const auto [f,i]=queue.top(); queue.pop();
+         const frMIdx x=i%xDim,y=i/xDim%yDim,z=i/plane;
+         const auto h=field.guide(x,y,z);
+@@ -2641,7 +2652,13 @@
+           const auto edge=getCosts(nx,ny,nz,dir,getTech()->getLayer(getLayerNum(nz)),
+                                    false,route_with_jumpers);
+           const auto next_h=field.guide(nx,ny,nz);
+-          if (h>next_h+edge) throw std::runtime_error("inconsistent reverse heuristic");
++          if (h>next_h+edge) {
++            if (!online_guidance) {
++              throw std::runtime_error("inconsistent reverse heuristic");
++            }
++            consistent = false;
++            break;
++          }
+           const uint64_t relaxed=cost+edge;
+           const int j=nz*plane+ny*xDim+nx;
+           auto& old=field.writable(j);
+@@ -2652,12 +2669,14 @@
+         }
+       }
+       const double setup_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+-      uint64_t best=UINT64_MAX;
+-      for(const auto& seed:connComps)
+-        best=std::min(best,field.lower(seed.x(),seed.y(),seed.z()));
+-      std::fprintf(stderr,"HW2_GUIDANCE_FIELD call=%u nodes=%zu best=%llu setup_ms=%.3f budget=%zu settled=%zu goals=%zu\n",
+-                   call,total,static_cast<unsigned long long>(best),setup_ms,budget,settled,goals);
+-      diagnostic_potential=&field;
++      if (trace || selected_call) {
++        uint64_t best=UINT64_MAX;
++        for(const auto& seed:connComps)
++          best=std::min(best,field.lower(seed.x(),seed.y(),seed.z()));
++        std::fprintf(stderr,"HW2_GUIDANCE_FIELD call=%u nodes=%zu best=%llu setup_ms=%.3f budget=%zu settled=%zu goals=%zu\n",
++                     call,total,static_cast<unsigned long long>(best),setup_ms,budget,settled,goals);
++      }
++      if (consistent) diagnostic_potential=&field;
+     }
+     const auto routing_start=selected_call ? std::chrono::steady_clock::now()
+                                            : std::chrono::steady_clock::time_point{};
+@@ -2771,6 +2790,17 @@
+       if (dominance.memo && dominance.memo->dominated(currGrid, trace)) {
+         continue;
+       }
++      if (probe_limit) {
++        if (!remaining) {
++          interrupted = true;
++          if (trace) {
++            std::fprintf(stderr, "HW2_GUIDANCE_RESTART call=%llu expanded=%zu\n",
++                         trace_id, probe_limit);
++          }
++          return false;
++        }
++        --remaining;
++      }
+       if (trace) {
+         ++expanded;
+       }
+@@ -2778,7 +2808,7 @@
+       expandWavefront(
+           currGrid, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
+     }
+-    if (trace && !slack && !dominance_limit) {
++    if (trace && !slack && !dominance_limit && !online_guidance) {
+       emitMazePath(path, false, expanded);
+     }
+     return false;
+@@ -2847,6 +2877,23 @@
+     // Re-run without a limit and with the same clean predecessor state.
+     resetPrevNodeDir();
+   }
++  if (online_threshold && !slack && !dominanceSlotBits() && !ndr_ && !debug_
++      && !graphics_ && !connComps.empty() && wrong_way_watermark_multiplier_ == 1.0f
++      && xDim > 0 && yDim > 0 && zDim > 0
++      && int64_t{xDim} * yDim <= std::numeric_limits<int>::max() / zDim
++      && heuristicWeightNumerator() == 2 && drWorker_->getDRIter() < debugMazeIter) {
++    const bool found = attempt(0, 0, online_threshold);
++    if (found || !interrupted) {
++      return found;
++    }
++    // Only traceBackPath commits a completed route. Discard predecessors and
++    // reconstruct the frontier from the same connected component and targets.
++    resetPrevNodeDir();
++    if (attempt(0, 0, 0, true)) {
++      return true;
++    }
++    resetPrevNodeDir();
++  }
+   return attempt(0, 0);
+ }
+ 

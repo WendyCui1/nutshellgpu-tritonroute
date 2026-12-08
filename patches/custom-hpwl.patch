@@ -1,0 +1,254 @@
+--- a/src/gpl/src/gpu/gpuHpwlBackend.cpp
++++ b/src/gpl/src/gpu/gpuHpwlBackend.cpp
+@@ -21,6 +21,9 @@
+ #include <climits>
+ #include <cstddef>
+ #include <cstdint>
++#include <cstdlib>
++#include <stdexcept>
++#include <string>
+ #include <memory>
+ #include <vector>
+ 
+@@ -28,8 +31,33 @@
+ #include "deviceState_kokkos.h"
+ #include "gpuRuntime.h"
+ #include "nesterovBase.h"
++#ifdef KOKKOS_ENABLE_CUDA
++#include "hw2HpwlKernel.h"
++#endif
+ 
+ namespace gpl {
++
++namespace {
++int hw2SubgroupWidth()
++{
++  static const int width = [] {
++    const char* setting = std::getenv("HW2_HPWL_SUBGROUP");
++    if (setting == nullptr || std::string(setting).empty()) return 0;
++    const std::string value(setting);
++    for (int candidate : {4, 8, 16, 32}) {
++      if (value == std::to_string(candidate)) return candidate;
++    }
++    throw std::runtime_error("HW2_HPWL_SUBGROUP must be 4, 8, 16, or 32");
++  }();
++  return width;
++}
++}  // namespace
++
++const char* GpuHpwlBackend::name() const
++{
++  return hw2SubgroupWidth() ? "GPU (HW2 fused CUDA HPWL)" : "GPU (Kokkos)";
++}
++
+ 
+ // Persistent backend-private state: only the per-net bbox outputs and their
+ // host mirrors. The pin coords, pin→net CSR, and inst coords live in the
+@@ -56,6 +84,7 @@
+   PinnedIntView h_ly;
+   PinnedIntView h_ux;
+   PinnedIntView h_uy;
++  Kokkos::View<unsigned long long*> d_fused_total;
+ };
+ 
+ GpuHpwlBackend::GpuHpwlBackend(DeviceState* device_state, int num_threads)
+@@ -103,6 +132,30 @@
+   auto d_uy = s.d_uy;
+ 
+   using ExecSpace = Kokkos::DefaultExecutionSpace;
++
++  // Opt-in course extension. Reuse upstream device coordinates and bbox
++  // buffers; retain the original lazy host mirror. No per-call allocation or
++  // pin upload. Use the same execution-space stream as upstream producers.
++  if (const int width = hw2SubgroupWidth()) {
++#ifdef KOKKOS_ENABLE_CUDA
++    if (s.d_fused_total.extent(0) == 0) {
++      s.d_fused_total = Kokkos::View<unsigned long long*>("hw2_hpwl_sum", 1);
++    }
++    long long total = 0;
++    const int rc = hw2HpwlDevice(n_nets, d_net_pin_off.data(),
++                                d_net_pin_idx.data(), d_pin_cx.data(),
++                                d_pin_cy.data(), d_lx.data(), d_ly.data(),
++                                d_ux.data(), d_uy.data(), s.d_fused_total.data(),
++                                &total, width, ExecSpace().cuda_stream());
++    if (rc != 0) {
++      throw std::runtime_error(std::string("HW2 CUDA HPWL failed: ")
++                               + cudaGetErrorString(static_cast<cudaError_t>(rc)));
++    }
++    return static_cast<int64_t>(total);
++#else
++    throw std::runtime_error("HW2 HPWL requires the CUDA Kokkos backend");
++#endif
++  }
+ 
+   // Compute per-net bbox in parallel; serial inner over pins.
+   // Pin coords are already on the device (DeviceState::updatePinLocations
+--- a/src/gpl/src/gpu/gpuHpwlBackend.h
++++ b/src/gpl/src/gpu/gpuHpwlBackend.h
+@@ -59,7 +59,7 @@
+   // net count (i.e. computeHpwl has not rerun since the netlist changed).
+   void mirrorNetBoxesToHost(std::vector<GNet>& nets) override;
+ 
+-  const char* name() const override { return "GPU (Kokkos)"; }
++  const char* name() const override;
+ 
+  private:
+   struct Impl;
+--- /dev/null
++++ b/src/gpl/src/gpu/hw2HpwlKernel.h
+@@ -0,0 +1,145 @@
++// SPDX-License-Identifier: BSD-3-Clause
++#include <cuda_runtime.h>
++
++#include <climits>
++
++#pragma once
++
++namespace {
++template <int Width>
++__global__ void indexed_boxes(int nets,
++                              const int* offsets,
++                              const int* ids,
++                              const int* x,
++                              const int* y,
++                              int* lx,
++                              int* ly,
++                              int* ux,
++                              int* uy,
++                              unsigned long long* total)
++{
++  constexpr int Groups = 128 / Width;
++  const int group = threadIdx.x / Width;
++  const int lane = threadIdx.x % Width;
++  const int net = blockIdx.x * Groups + group;
++  int a = INT_MAX, b = INT_MAX, c = INT_MIN, d = INT_MIN;
++  if (net < nets) {
++    for (int p = offsets[net] + lane; p < offsets[net + 1]; p += Width) {
++      const int k = ids[p];
++      const int xx = x[k], yy = y[k];
++      a = min(a, xx);
++      b = min(b, yy);
++      c = max(c, xx);
++      d = max(d, yy);
++    }
++  }
++#pragma unroll
++  for (int shift = Width / 2; shift; shift /= 2) {
++    a = min(a, __shfl_down_sync(0xffffffffu, a, shift, Width));
++    b = min(b, __shfl_down_sync(0xffffffffu, b, shift, Width));
++    c = max(c, __shfl_down_sync(0xffffffffu, c, shift, Width));
++    d = max(d, __shfl_down_sync(0xffffffffu, d, shift, Width));
++  }
++  __shared__ unsigned long long sums[Groups];
++  if (lane == 0) {
++    sums[group] = 0;
++    if (net < nets) {
++      lx[net] = a;
++      ly[net] = b;
++      ux[net] = c;
++      uy[net] = d;
++      if (c >= a) {
++        sums[group]
++            = (static_cast<long long>(c) - a) + (static_cast<long long>(d) - b);
++      }
++    }
++  }
++  __syncthreads();
++  if (threadIdx.x == 0) {
++    unsigned long long sum = 0;
++#pragma unroll
++    for (int i = 0; i < Groups; ++i) {
++      sum += sums[i];
++    }
++    atomicAdd(total, sum);
++  }
++}
++}  // namespace
++
++static int hw2HpwlDevice(int nets,
++                               const int* offsets,
++                               const int* pin_ids,
++                               const int* x,
++                               const int* y,
++                               int* lx,
++                               int* ly,
++                               int* ux,
++                               int* uy,
++                               unsigned long long* device_total,
++                               long long* host_total,
++                               int width,
++                               void* raw_stream)
++{
++  if (nets < 0 || !device_total || !host_total
++      || (width != 4 && width != 8 && width != 16 && width != 32)
++      || (nets && (!offsets || !lx || !ly || !ux || !uy))) {
++    return static_cast<int>(cudaErrorInvalidValue);
++  }
++  const auto stream = static_cast<cudaStream_t>(raw_stream);
++  cudaError_t rc = cudaSuccess;
++  // Zero-length Kokkos views may have null data pointers. Validated CSR with
++  // a zero final offset contains no pins, so the kernel must not dereference
++  // these arrays. Only this degenerate/error path needs an extra scalar copy.
++  if (nets && (!pin_ids || !x || !y)) {
++    int pins = -1;
++    rc = cudaMemcpyAsync(
++        &pins, offsets + nets, sizeof(pins), cudaMemcpyDeviceToHost, stream);
++    if (rc != cudaSuccess) {
++      return static_cast<int>(rc);
++    }
++    rc = cudaStreamSynchronize(stream);
++    if (rc != cudaSuccess) {
++      return static_cast<int>(rc);
++    }
++    if (pins != 0) {
++      return static_cast<int>(cudaErrorInvalidValue);
++    }
++  }
++  rc = cudaMemsetAsync(device_total, 0, sizeof(*device_total), stream);
++  if (rc != cudaSuccess) {
++    return static_cast<int>(rc);
++  }
++  if (nets) {
++#define LAUNCH(W)                                                           \
++  indexed_boxes<W><<<(nets + (128 / W) - 1) / (128 / W), 128, 0, stream>>>( \
++      nets, offsets, pin_ids, x, y, lx, ly, ux, uy, device_total)
++    switch (width) {
++      case 4:
++        LAUNCH(4);
++        break;
++      case 8:
++        LAUNCH(8);
++        break;
++      case 16:
++        LAUNCH(16);
++        break;
++      case 32:
++        LAUNCH(32);
++        break;
++    }
++#undef LAUNCH
++    rc = cudaGetLastError();
++    if (rc != cudaSuccess) {
++      return static_cast<int>(rc);
++    }
++  }
++  rc = cudaMemcpyAsync(host_total,
++                       device_total,
++                       sizeof(*host_total),
++                       cudaMemcpyDeviceToHost,
++                       stream);
++  if (rc != cudaSuccess) {
++    return static_cast<int>(rc);
++  }
++  return static_cast<int>(cudaStreamSynchronize(stream));
++}
+--- a/src/gpl/BUILD
++++ b/src/gpl/BUILD
+@@ -71,6 +71,7 @@
+         "src/gpu/gpuFftBackend.cpp",
+         "src/gpu/gpuFftBackend.h",
+         "src/gpu/gpuHpwlBackend.cpp",
++        "src/gpu/hw2HpwlKernel.h",
+         "src/gpu/gpuHpwlBackend.h",
+         "src/gpu/gpuRuntime.cpp",
+         "src/gpu/gpuRuntime.h",

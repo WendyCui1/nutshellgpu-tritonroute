@@ -1,0 +1,62 @@
+{
+  "baseline_a": {
+    "elapsed_s": 17.117935223,
+    "rss_kb": 959016,
+    "exit_code": 0,
+    "profile": "HW2_DRT_WORKER iter=0 total_ns=1501450317 maze_ns=1195863579 gc_ns=148824649 maze_calls=750 gc_calls=585",
+    "searches": 750,
+    "not_found": 0,
+    "expanded": 4535686,
+    "paths_sha256": "daa73b93bd7af0f4d9a41bb922523c5a0f040c0146a4b87e47c0519165f444a8",
+    "marker_line": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+  },
+  "candidate_a": {
+    "elapsed_s": 16.969097385,
+    "rss_kb": 959172,
+    "exit_code": 0,
+    "profile": "HW2_DRT_WORKER iter=0 total_ns=1538843578 maze_ns=1232873100 gc_ns=148420305 maze_calls=750 gc_calls=585",
+    "searches": 750,
+    "not_found": 0,
+    "expanded": 4535686,
+    "paths_sha256": "daa73b93bd7af0f4d9a41bb922523c5a0f040c0146a4b87e47c0519165f444a8",
+    "marker_line": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+  },
+  "candidate_b": {
+    "elapsed_s": 16.957244059,
+    "rss_kb": 963912,
+    "exit_code": 0,
+    "profile": "HW2_DRT_WORKER iter=0 total_ns=1546004055 maze_ns=1238164269 gc_ns=149422311 maze_calls=750 gc_calls=585",
+    "searches": 750,
+    "not_found": 0,
+    "expanded": 4535686,
+    "paths_sha256": "daa73b93bd7af0f4d9a41bb922523c5a0f040c0146a4b87e47c0519165f444a8",
+    "marker_line": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+  },
+  "baseline_b": {
+    "elapsed_s": 17.116895302,
+    "rss_kb": 958828,
+    "exit_code": 0,
+    "profile": "HW2_DRT_WORKER iter=0 total_ns=1509658468 maze_ns=1203384760 gc_ns=148991124 maze_calls=750 gc_calls=585",
+    "searches": 750,
+    "not_found": 0,
+    "expanded": 4535686,
+    "paths_sha256": "daa73b93bd7af0f4d9a41bb922523c5a0f040c0146a4b87e47c0519165f444a8",
+    "marker_line": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+  },
+  "total_ns_means_s": {
+    "baseline": 1.5055543925,
+    "candidate": 1.5424238165
+  },
+  "maze_ns_means_s": {
+    "baseline": 1.1996241695,
+    "candidate": 1.2355186845
+  },
+  "gc_ns_means_s": {
+    "baseline": 0.1489078865,
+    "candidate": 0.148921308
+  },
+  "baseline_mean_s": 17.1174152625,
+  "candidate_mean_s": 16.963170722,
+  "speedup": 1.0090929073949575,
+  "drc_reports_equal": true
+}

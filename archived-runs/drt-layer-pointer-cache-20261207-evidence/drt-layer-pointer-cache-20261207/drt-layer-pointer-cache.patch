@@ -1,0 +1,47 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -1324,6 +1324,15 @@
+     return value && value[0] == '1' && value[1] == '\\0';
+   }();
+   return DIRBITSIZE == 3 && WAVEFRONTBUFFERSIZE == 2 && enabled;
++}
++
++bool useLayerPointerCache()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_LAYER_PTR_CACHE");
++    return value && value[0] == '1' && value[1] == '\\0';
++  }();
++  return enabled;
+ }
+ }  // namespace
+@@ -2069,8 +2078,27 @@
+                                     : getEdgeLength(gridX, gridY, gridZ, dir);
+   // bending cost
+   auto currDir = currGrid.getLastDir();
+-  auto lNum = getLayerNum(currGrid.z());
+-  auto layer = getTech()->getLayer(lNum);
++  const auto lNum = getLayerNum(currGrid.z());
++  frLayer* layer = nullptr;
++  if (useLayerPointerCache()) {
++    // During wavefront expansion adjacent planar edges repeatedly use the
++    // same technology layer. Cache the last (technology, layer number) pair
++    // per worker thread; the technology object owns the returned layer.
++    static thread_local const void* cached_tech = nullptr;
++    static thread_local frLayerNum cached_layer_num = 0;
++    static thread_local frLayer* cached_layer_ptr = nullptr;
++    const auto* tech = getTech();
++    if (cached_layer_ptr && cached_tech == tech && cached_layer_num == lNum) {
++      layer = cached_layer_ptr;
++    } else {
++      layer = getTech()->getLayer(lNum);
++      cached_tech = tech;
++      cached_layer_num = lNum;
++      cached_layer_ptr = layer;
++    }
++  } else {
++    layer = getTech()->getLayer(lNum);
++  }
+ 
+   if (currDir != dir && currDir != frDirEnum::UNKNOWN) {
+     // original

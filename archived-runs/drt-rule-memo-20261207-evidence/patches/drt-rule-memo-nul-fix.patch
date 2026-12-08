@@ -1,0 +1,9 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -932,7 +932,7 @@
+     static const bool enabled = [] {
+       const char* value = std::getenv("HW2_DRT_RULE_MEMO");
+-      return value && value[0] == '1' && value[1] == '\\0';
++      return value && value[0] == '1' && value[1] == '\0';
+     }();
+     active_rule_memo = nullptr;

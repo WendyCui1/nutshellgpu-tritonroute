@@ -1,0 +1,25 @@
+{
+  "cases": {
+    "baseline": {
+      "detailed_route_s": 1934.782067,
+      "process_s": 1936.078857905,
+      "peak_rss_kb": 2761468,
+      "drv": 0,
+      "routed": true
+    },
+    "optimized": {
+      "detailed_route_s": 1800.774804,
+      "process_s": 1802.098229508,
+      "peak_rss_kb": 3087364,
+      "drv": 0,
+      "routed": true
+    }
+  },
+  "identical": {
+    "route.def": true,
+    "route.drc.rpt": true
+  },
+  "quality_gate_passed": true,
+  "speedup": 1.074416447132831,
+  "target_met": false
+}

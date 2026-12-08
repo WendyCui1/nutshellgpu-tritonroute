@@ -1,0 +1,134 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -87,8 +87,13 @@
+ {
+   static const unsigned bits = [] {
+     const char* mode = std::getenv("HW2_DRT_WAVEFRONT_MEMO");
+-    if (mode && mode[0] >= '1' && mode[0] <= '3' && mode[1] == '\0') {
+-      return 12u + 2u * static_cast<unsigned>(mode[0] - '1');
++    if (mode && mode[0] != '\0' && mode[1] == '\0') {
++      if (mode[0] >= '1' && mode[0] <= '3') {
++        return 12u + 2u * static_cast<unsigned>(mode[0] - '1');
++      }
++      if (mode[0] == '4' || mode[0] == '5') {
++        return mode[0] == '4' ? 8u : 10u;
++      }
+     }
+     return 0u;
+   }();
+@@ -212,6 +217,7 @@
+     trace_ = trace;
+     batches_ = 0;
+     buffered_ = 0;
++    stale_ = 0;
+   }
+ 
+   void push(const FlexWavefrontGrid& state)
+@@ -228,13 +234,26 @@
+     }
+   }
+ 
+-  bool prepareTop()
++  template <typename IsClosed>
++  bool prepareTop(IsClosed is_closed)
+   {
+-    if (heap_.empty() && !pending_.empty()) {
++    static const bool filter_closed = [] {
++      const char* value = std::getenv("HW2_DRT_BUCKET_STALE");
++      return value && value[0] == '1' && value[1] == '\0';
++    }();
++    while (heap_.empty() && !pending_.empty()) {
+       auto batch = pending_.begin();
+       active_bucket_ = batch->first;
+       heap_.swap(batch->second);
+       pending_.erase(batch);
++      if (filter_closed) {
++        // A committed predecessor is never made unknown within an attempt.
++        // Search would discard these states after the pop anyway.
++        const auto removed = std::erase_if(heap_, is_closed);
++        if (trace_) {
++          stale_ += removed;
++        }
++      }
+       std::make_heap(heap_.begin(), heap_.end());
+       if (trace_) {
+         ++batches_;
+@@ -256,6 +275,7 @@
+     if (trace_) {
+       std::fprintf(stderr, "HW2_DRT_BUCKET_QUEUE buffered=%llu batches=%llu\n",
+                    buffered_, batches_);
++      std::fprintf(stderr, "HW2_DRT_BUCKET_STALE removed=%llu\n", stale_);
+     }
+     pending_.clear();
+     heap_.clear();
+@@ -268,6 +288,7 @@
+   std::map<frCost, std::vector<FlexWavefrontGrid>> pending_;
+   unsigned long long batches_ = 0;
+   unsigned long long buffered_ = 0;
++  unsigned long long stale_ = 0;
+   bool trace_ = false;
+ };
+ 
+@@ -648,6 +669,46 @@
+                                     const odb::Point& centerPt,
+                                     bool route_with_jumpers)
+ {
++  static const bool indexed_neighbors = [] {
++    const char* mode = std::getenv("HW2_DRT_INDEXED_NEIGHBORS");
++    return mode && mode[0] == '1' && mode[1] == '\0';
++  }();
++  if (indexed_neighbors && !ndr_ && !debug_ && !graphics_) {
++    const auto x = currGrid.x(), y = currGrid.y(), z = currGrid.z();
++    const auto source = getIdx(x, y, z);
++    const auto immediate_reversal = static_cast<frDirEnum>(
++        OPPOSITEDIR - static_cast<int>(currGrid.getLastDir()));
++    for (const auto dir : frDirEnumAll) {
++      if (dir == immediate_reversal) {
++        continue;
++      }
++      auto next_x = x, next_y = y, next_z = z;
++      getNextGrid(next_x, next_y, next_z, dir);
++      if (!isValid(next_x, next_y, next_z)) {
++        continue;
++      }
++      const auto dest = getIdx(next_x, next_y, next_z);
++      const bool positive
++          = dir == frDirEnum::E || dir == frDirEnum::N || dir == frDirEnum::U;
++      const auto& canonical = nodes_[positive ? source : dest];
++      const auto axis = positive ? dir : static_cast<frDirEnum>(OPPOSITEDIR - static_cast<int>(dir));
++      const bool connected = axis == frDirEnum::E ? canonical.hasEastEdge
++                             : axis == frDirEnum::N ? canonical.hasNorthEdge
++                                                   : canonical.hasUpEdge;
++      if (!connected || srcs_[dest]) {
++        continue;
++      }
++      const auto bits = static_cast<std::size_t>(dest) * 3;
++      const bool has_predecessor
++          = prev_dir_bytes_.empty()
++                ? (prevDirs_[bits] || prevDirs_[bits + 1] || prevDirs_[bits + 2])
++                : prev_dir_bytes_[dest] != 0;
++      if (!has_predecessor) {
++        expand(currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
++      }
++    }
++    return;
++  }
+   for (const auto dir : frDirEnumAll) {
+     if (isExpandable(currGrid, dir)) {
+       expand(currGrid,
+@@ -1378,9 +1439,12 @@
+       const uint64_t seed_cost = wavefront_.top().getCost();
+       frontier_limit_ = saturateWatermarkCost(seed_cost + seed_cost * slack / 4 + 1000);
+     }
+-    while (active_buffered_wavefront ? active_buffered_wavefront->prepareTop()
+-                                     : (!wavefront_.empty()
+-                                        && wavefront_.top().getCost() <= frontier_limit_)) {
++    const auto has_committed_predecessor = [&](const FlexWavefrontGrid& state) {
++      return getPrevAstarNodeDir({state.x(), state.y(), state.z()}) != frDirEnum::UNKNOWN;
++    };
++    while (active_buffered_wavefront
++               ? active_buffered_wavefront->prepareTop(has_committed_predecessor)
++               : (!wavefront_.empty() && wavefront_.top().getCost() <= frontier_limit_)) {
+       auto currGrid = active_buffered_wavefront ? active_buffered_wavefront->top()
+                                                : wavefront_.top();
+       if (debug_) {

@@ -1,0 +1,150 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -5,6 +5,8 @@
+ #include <bitset>
+ #include <cmath>
+ #include <cstdint>
++#include <cstdio>
++#include <cstdlib>
+ #include <iostream>
+ #include <iterator>
+ #include <limits>
+@@ -29,6 +31,42 @@
+ 
+ namespace drt {
+ const int debugMazeIter = std::numeric_limits<int>::max();
++
++namespace {
++unsigned heuristicWeightNumerator()
++{
++  static const unsigned numerator = [] {
++    const char* value = std::getenv("HW2_DRT_HEURISTIC_NUMERATOR");
++    if (value && value[0] >= '3' && value[0] <= '8' && value[1] == '\0') {
++      return static_cast<unsigned>(value[0] - '0');
++    }
++    return 2u;
++  }();
++  return numerator;
++}
++
++bool traceMazeSearch()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_TRACE_PATHS");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return enabled;
++}
++
++void emitMazePath(const std::vector<FlexMazeIdx>& path, bool found,
++                  unsigned long long expanded)
++{
++  uint64_t digest = 14695981039346656037ULL;
++  for (const auto& point : path) {
++    for (int coordinate : {point.x(), point.y(), point.z()}) {
++      digest = (digest ^ static_cast<uint32_t>(coordinate)) * 1099511628211ULL;
++    }
++  }
++  std::fprintf(stderr, "HW2_MAZE_TRACE found=%d expanded=%llu points=%zu path=%016llx\n",
++               found, expanded, path.size(), static_cast<unsigned long long>(digest));
++}
++}  // namespace
+ 
+ void FlexGridGraph::printExpansion(const FlexWavefrontGrid& currGrid,
+                                    const std::string& keyword)
+@@ -88,6 +126,28 @@
+   int gridY = currGrid.y();
+   int gridZ = currGrid.z();
+ 
++  if constexpr (WAVEFRONTBUFFERSIZE == 2) {
++    static const bool early_tail_rejection = [] {
++      const char* enabled = std::getenv("HW2_DRT_EARLY_TAIL_REJECTION");
++      return enabled && enabled[0] == '1' && enabled[1] == '\0';
++    }();
++    if (early_tail_rejection && !debug_
++        && drWorker_->getDRIter() < debugMazeIter) {
++      const auto oldest_dir = static_cast<frDirEnum>(
++          currGrid.getBackTraceBuffer().to_ulong() >> DIRBITSIZE);
++      if (oldest_dir != frDirEnum::UNKNOWN) {
++        // Reversing the new step returns to the current node. Reversing
++        // its last step reaches the same tail as getTailIdx on the child.
++        frMIdx tail_x = gridX, tail_y = gridY, tail_z = gridZ;
++        getPrevGrid(tail_x, tail_y, tail_z, currGrid.getLastDir());
++        const auto committed = getPrevAstarNodeDir({tail_x, tail_y, tail_z});
++        if (committed != frDirEnum::UNKNOWN && committed != oldest_dir) {
++          return;
++        }
++      }
++    }
++  }
++
+   getNextGrid(gridX, gridY, gridZ, dir);
+ 
+   FlexMazeIdx nextIdx(gridX, gridY, gridZ);
+@@ -154,7 +214,9 @@
+       nextTLength,
+       currDist,
+       nextPathCost,
+-      wrong_way_watermark_multiplier_ != 1.0f
++      (wrong_way_watermark_multiplier_ != 1.0f
++       || (heuristicWeightNumerator() > 2 && !debug_ && !graphics_
++           && drWorker_->getDRIter() < debugMazeIter))
+           ? addWatermarkCosts(nextPathCost, nextEstCost)
+           : nextPathCost + nextEstCost,
+       currGrid.getBackTraceBuffer());
+@@ -309,6 +371,15 @@
+     } else {
+       forbiddenPenalty = 2 * ggDRCCost_ * edgeLength;
+     }
++  }
++  const unsigned numerator = heuristicWeightNumerator();
++  if (numerator > 2 && !debug_ && !graphics_
++      && drWorker_->getDRIter() < debugMazeIter) {
++    // Use weights between 1.5 and 4 for an opt-in search-order experiment.
++    // Scale only the distance estimate; preserve the via penalty itself.
++    const uint64_t distance = static_cast<uint64_t>(minCostX) + minCostY + minCostZ;
++    return saturateWatermarkCost(distance * numerator / 2 + bendCnt
++                                 + std::max(forbiddenPenalty, 0));
+   }
+   return (minCostX + minCostY + minCostZ + bendCnt + forbiddenPenalty);
+ }
+@@ -829,12 +900,17 @@
+                     std::max(dstMazeIdx2.z(), mi.z()));
+   }
+ 
++  const bool trace = traceMazeSearch();
++  unsigned long long expanded = 0;
+   wavefront_.cleanup();
+   // init wavefront
+   odb::Point currPt;
+   for (auto& idx : connComps) {
+     if (isDst(idx.x(), idx.y(), idx.z())) {
+       path.emplace_back(idx.x(), idx.y(), idx.z());
++      if (trace) {
++        emitMazePath(path, true, expanded);
++      }
+       return true;
+     }
+     getPoint(currPt, idx.x(), idx.y());
+@@ -883,12 +959,21 @@
+     }
+     if (isDst(currGrid.x(), currGrid.y(), currGrid.z())) {
+       traceBackPath(currGrid, path, connComps, ccMazeIdx1, ccMazeIdx2);
++      if (trace) {
++        emitMazePath(path, true, expanded);
++      }
+       return true;
++    }
++    if (trace) {
++      ++expanded;
+     }
+     // expand and update wavefront
+     expandWavefront(
+         currGrid, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
+   }
++  if (trace) {
++    emitMazePath(path, false, expanded);
++  }
+   return false;
+ }
+ 

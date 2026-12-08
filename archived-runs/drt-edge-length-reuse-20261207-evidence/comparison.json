@@ -1,0 +1,28 @@
+{
+  "runs": {
+    "baseline_a": {
+      "elapsed_s": 16.917422468,
+      "rss_kb": 965820,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1495163231 maze_ns=1190105916 gc_ns=147966799 maze_calls=750 gc_calls=585"
+    },
+    "candidate_a": {
+      "elapsed_s": 16.724089024,
+      "rss_kb": 962548,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1508421609 maze_ns=1202641068 gc_ns=148872191 maze_calls=750 gc_calls=585"
+    },
+    "candidate_b": {
+      "elapsed_s": 16.690452823,
+      "rss_kb": 961872,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1525592893 maze_ns=1216961762 gc_ns=150342070 maze_calls=750 gc_calls=585"
+    },
+    "baseline_b": {
+      "elapsed_s": 16.915148546,
+      "rss_kb": 961268,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1501678095 maze_ns=1195295014 gc_ns=148916501 maze_calls=750 gc_calls=585"
+    }
+  },
+  "baseline_mean_s": 16.916285507,
+  "candidate_mean_s": 16.7072709235,
+  "speedup": 1.0125103964888726,
+  "paths_markers_drc_equal": true
+}

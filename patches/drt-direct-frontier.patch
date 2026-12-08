@@ -1,0 +1,141 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -288,11 +288,23 @@
+ };
+ static_assert(sizeof(CompactWavefrontState) == 32);
+ 
++bool useDirectFrontier()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_DIRECT_FRONTIER");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return enabled;
++}
++
+ template <typename State>
+ class BufferedWavefront
+ {
+  public:
+-  explicit BufferedWavefront(unsigned shift) : shift_(shift) {}
++  explicit BufferedWavefront(unsigned shift)
++      : shift_(shift), direct_frontier_(useDirectFrontier())
++  {
++  }
+ 
+   void reset(bool trace)
+   {
+@@ -303,9 +315,30 @@
+     batches_ = 0;
+     buffered_ = 0;
+     stale_ = 0;
++    direct_count_ = 0;
++    direct_.reset();
++    direct_is_top_ = false;
+   }
+ 
+   void push(const FlexWavefrontGrid& state)
++  {
++    if (!direct_frontier_) {
++      pushBuffered(State(state));
++      return;
++    }
++    State next(state);
++    if (!direct_) {
++      direct_ = std::move(next);
++    } else if (*direct_ < next) {
++      pushBuffered(*direct_);
++      *direct_ = std::move(next);
++    } else {
++      pushBuffered(next);
++    }
++  }
++
++ private:
++  void pushBuffered(const State& state)
+   {
+     const auto bucket = state.getCost() >> shift_;
+     if (bucket > active_bucket_) {
+@@ -319,6 +352,7 @@
+     }
+   }
+ 
++ public:
+   template <typename IsClosed>
+   bool prepareTop(IsClosed is_closed)
+   {
+@@ -326,8 +360,15 @@
+       const char* value = std::getenv("HW2_DRT_BUCKET_STALE");
+       return value && value[0] == '1' && value[1] == '\0';
+     }();
++    if (direct_ && is_closed(*direct_)) {
++      direct_.reset();
++    }
+     while (heap_.empty() && !pending_.empty()) {
+       auto batch = pending_.begin();
++      // Each buffered bucket has strictly greater cost than all lower buckets.
++      if (direct_ && (direct_->getCost() >> shift_) < batch->first) {
++        break;
++      }
+       active_bucket_ = batch->first;
+       heap_.swap(batch->second);
+       pending_.erase(batch);
+@@ -344,13 +385,28 @@
+         ++batches_;
+       }
+     }
+-    return !heap_.empty();
+-  }
+-
+-  const State& top() const { return heap_.front(); }
++    // The same comparison decides between the active heap and the surviving
++    // child. Fully tied states expand identically on this eligible queue.
++    direct_is_top_ = direct_ && (heap_.empty() || !(*direct_ < heap_.front()));
++    if (!direct_is_top_ && direct_) {
++      pushBuffered(*direct_);
++      direct_.reset();
++    }
++    return direct_is_top_ || !heap_.empty();
++  }
++
++  const State& top() const { return direct_is_top_ ? *direct_ : heap_.front(); }
+ 
+   void pop()
+   {
++    if (direct_is_top_) {
++      direct_.reset();
++      direct_is_top_ = false;
++      if (trace_) {
++        ++direct_count_;
++      }
++      return;
++    }
+     std::pop_heap(heap_.begin(), heap_.end());
+     heap_.pop_back();
+   }
+@@ -361,13 +417,24 @@
+       std::fprintf(stderr, "HW2_DRT_BUCKET_QUEUE buffered=%llu batches=%llu\n",
+                    buffered_, batches_);
+       std::fprintf(stderr, "HW2_DRT_BUCKET_STALE removed=%llu\n", stale_);
+-    }
++      if (direct_frontier_) {
++        std::fprintf(stderr, "HW2_DRT_DIRECT_FRONTIER popped=%llu\n", direct_count_);
++      }
++      if constexpr (std::is_same_v<State, CompactWavefrontState>) {
++        std::fprintf(stderr, "HW2_DRT_COMPACT_WAVEFRONT entry_bytes=%zu\n", sizeof(State));
++      }
++    }
++    direct_.reset();
+     pending_.clear();
+     heap_.clear();
+   }
+ 
+  private:
+   const unsigned shift_;
++  const bool direct_frontier_;
++  std::optional<State> direct_;
++  bool direct_is_top_ = false;
++  unsigned long long direct_count_ = 0;
+   frCost active_bucket_ = 0;
+   std::vector<State> heap_;
+   std::map<frCost, std::vector<State>> pending_;

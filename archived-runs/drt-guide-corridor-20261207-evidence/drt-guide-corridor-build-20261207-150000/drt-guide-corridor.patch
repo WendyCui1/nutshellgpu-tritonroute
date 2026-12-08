@@ -1,0 +1,104 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -153,6 +153,30 @@
+ 
+  private:
+   TargetGeometry* previous_;
++};
++
++bool useGuideCorridorFirst()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_GUIDE_CORRIDOR_FIRST");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return enabled;
++}
++
++thread_local bool active_guide_corridor = false;
++
++class ScopedGuideCorridor
++{
++ public:
++  explicit ScopedGuideCorridor(bool active) : previous_(active_guide_corridor)
++  {
++    active_guide_corridor = active;
++  }
++  ~ScopedGuideCorridor() { active_guide_corridor = previous_; }
++
++ private:
++  bool previous_;
+ };
+ 
+ unsigned heuristicWeightNumerator()
+@@ -1102,6 +1126,10 @@
+                            ParentTraceback* parent_trace,
+                            const EdgeView* edge_view)
+ {
++  if (active_guide_corridor
++      && !hasGuide(currGrid.x(), currGrid.y(), currGrid.z(), dir)) {
++    return;
++  }
+   frCost nextEstCost, nextPathCost;
+   int gridX = currGrid.x();
+   int gridY = currGrid.y();
+@@ -2196,7 +2224,9 @@
+ 
+   const bool trace = traceMazeSearch();
+   unsigned long long expanded = 0;
+-  const auto attempt = [&](unsigned slack, frCost dominance_limit) {
++  const auto attempt = [&](unsigned slack, frCost dominance_limit,
++                           bool guide_only) {
++    const ScopedGuideCorridor guide_scope(guide_only);
+     TargetGeometry target;
+     const auto target_mode = targetGeometryMode();
+     const bool enable_target = target_mode && !ndr_ && !debug_ && !graphics_
+@@ -2365,6 +2395,21 @@
+     }
+     return false;
+   };
++  const bool try_guide_first = useGuideCorridorFirst() && !ndr_ && !debug_
++      && !graphics_ && wrong_way_watermark_multiplier_ == 1.0f
++      && heuristicWeightNumerator() == 2
++      && drWorker_->getDRIter() < debugMazeIter;
++  if (try_guide_first) {
++    const bool found = attempt(0, 0, true);
++    if (trace) {
++      std::fprintf(stderr, "HW2_DRT_GUIDE_CORRIDOR found=%d expanded=%llu\n",
++                   found, expanded);
++    }
++    if (found) {
++      return true;
++    }
++    resetPrevNodeDir();
++  }
+   // An attempt only pops priorities below a profitable and overflow-safe
+   // cap. Bound one step and one estimate by geometry spans and maximum rule
+   // multipliers. If a higher priority is reached, start from clean state.
+@@ -2405,7 +2450,7 @@
+       && drWorker_->getDRIter() < debugMazeIter) {
+     const auto limit = dominanceLimit();
+     if (limit) {
+-      if (attempt(0, limit)) {
++      if (attempt(0, limit, false)) {
+         return true;
+       }
+       resetPrevNodeDir();
+@@ -2417,7 +2462,7 @@
+   if (slack && !ndr_ && !debug_ && !graphics_
+       && heuristicWeightNumerator() == 2
+       && drWorker_->getDRIter() < debugMazeIter) {
+-    const bool found = attempt(slack, 0);
++    const bool found = attempt(slack, 0, false);
+     frontier_limit_ = std::numeric_limits<frCost>::max();
+     if (trace) {
+       std::fprintf(stderr, "HW2_DRT_FRONTIER_BOUNDED found=%d expanded=%llu\n", found, expanded);
+@@ -2429,7 +2474,7 @@
+     // Re-run without a limit and with the same clean predecessor state.
+     resetPrevNodeDir();
+   }
+-  return attempt(0, 0);
++  return attempt(0, 0, false);
+ }
+ 
+ }  // namespace drt

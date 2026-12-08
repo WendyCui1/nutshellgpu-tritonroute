@@ -1,0 +1,28 @@
+{
+  "upstream_commit": "bf8dcdb392c886ba7f2013d42a5a478b05be6a02",
+  "files": [
+    {
+      "path": "src/web/include/gui/core.h",
+      "git_blob": "d749369b2595d60e68ab3da773c162480bd14393",
+      "bytes": 55327
+    },
+    {
+      "path": "src/web/include/gui/descriptor_registry.h",
+      "git_blob": "ebcf119be6cb4c0dd6d0e754ea64227b15e4d1f8",
+      "bytes": 2233
+    },
+    {
+      "path": "src/web/include/gui/heatMap.h",
+      "git_blob": "0ffad027699e8dad23acb82920f521332f1b6668",
+      "bytes": 12643
+    }
+  ],
+  "status": "superseded: the course tree uses web/ headers; the old gui/ headers do not satisfy its build",
+  "matching_build_rule": {
+    "upstream_commit": "c18cfe3a2a0d1909135de12eb1d131c9eff33559",
+    "path": "src/web/BUILD",
+    "git_blob": "cf845366e4630b4b14b63e61ea783c2f9dae533f",
+    "sha256": "f593478f7a042571f94931aa3b73b9588d4bb0a5ac37c72a9e67c2005640fd99",
+    "changes": "Rules declare the three original include/web headers. No C++ source edits."
+  }
+}

@@ -1,0 +1,248 @@
+[
+  {
+    "stage": "initial",
+    "call": 538,
+    "original_expansions": 146585,
+    "reference": {
+      "search": [
+        {
+          "call": "538",
+          "guided": "0",
+          "expanded": "146585",
+          "path_cost": "55075",
+          "maze_ms": "35.665"
+        }
+      ],
+      "field": [],
+      "quality_matches": true
+    },
+    "guided": {
+      "search": [
+        {
+          "call": "538",
+          "guided": "1",
+          "expanded": "137513",
+          "path_cost": "55075",
+          "maze_ms": "35.227"
+        }
+      ],
+      "field": [
+        {
+          "call": "538",
+          "nodes": "1436544",
+          "best": "25630",
+          "setup_ms": "0.063",
+          "budget": "32768",
+          "settled": "98",
+          "goals": "1"
+        }
+      ],
+      "quality_matches": true
+    }
+  },
+  {
+    "stage": "initial",
+    "call": 700,
+    "original_expansions": 110898,
+    "guided": {
+      "search": [
+        {
+          "call": "700",
+          "guided": "1",
+          "expanded": "1102",
+          "path_cost": "49604",
+          "maze_ms": "0.319"
+        }
+      ],
+      "field": [
+        {
+          "call": "700",
+          "nodes": "1436544",
+          "best": "49600",
+          "setup_ms": "3.709",
+          "budget": "32768",
+          "settled": "12876",
+          "goals": "3"
+        }
+      ],
+      "quality_matches": true
+    },
+    "reference": {
+      "search": [
+        {
+          "call": "700",
+          "guided": "0",
+          "expanded": "110898",
+          "path_cost": "49604",
+          "maze_ms": "26.947"
+        }
+      ],
+      "field": [],
+      "quality_matches": true
+    }
+  },
+  {
+    "stage": "initial",
+    "call": 699,
+    "original_expansions": 61841,
+    "reference": {
+      "search": [
+        {
+          "call": "699",
+          "guided": "0",
+          "expanded": "61841",
+          "path_cost": "10731",
+          "maze_ms": "15.321"
+        }
+      ],
+      "field": [],
+      "quality_matches": true
+    },
+    "guided": {
+      "search": [
+        {
+          "call": "699",
+          "guided": "1",
+          "expanded": "59350",
+          "path_cost": "10731",
+          "maze_ms": "15.253"
+        }
+      ],
+      "field": [
+        {
+          "call": "699",
+          "nodes": "1436544",
+          "best": "10730",
+          "setup_ms": "0.115",
+          "budget": "32768",
+          "settled": "226",
+          "goals": "4"
+        }
+      ],
+      "quality_matches": true
+    }
+  },
+  {
+    "stage": "repair",
+    "call": 785,
+    "original_expansions": 140647,
+    "reference": {
+      "search": [
+        {
+          "call": "785",
+          "guided": "0",
+          "expanded": "140647",
+          "path_cost": "84417",
+          "maze_ms": "37.342"
+        }
+      ],
+      "field": [],
+      "quality_matches": true
+    },
+    "guided": {
+      "search": [
+        {
+          "call": "785",
+          "guided": "1",
+          "expanded": "2741",
+          "path_cost": "84417",
+          "maze_ms": "0.683"
+        }
+      ],
+      "field": [
+        {
+          "call": "785",
+          "nodes": "1971840",
+          "best": "84370",
+          "setup_ms": "1.413",
+          "budget": "32768",
+          "settled": "5011",
+          "goals": "10"
+        }
+      ],
+      "quality_matches": true
+    }
+  },
+  {
+    "stage": "repair",
+    "call": 480,
+    "original_expansions": 72328,
+    "guided": {
+      "search": [
+        {
+          "call": "480",
+          "guided": "1",
+          "expanded": "64026",
+          "path_cost": "52082",
+          "maze_ms": "15.132"
+        }
+      ],
+      "field": [
+        {
+          "call": "480",
+          "nodes": "1971840",
+          "best": "52080",
+          "setup_ms": "0.358",
+          "budget": "32768",
+          "settled": "888",
+          "goals": "15"
+        }
+      ],
+      "quality_matches": true
+    },
+    "reference": {
+      "search": [
+        {
+          "call": "480",
+          "guided": "0",
+          "expanded": "72328",
+          "path_cost": "52082",
+          "maze_ms": "15.939"
+        }
+      ],
+      "field": [],
+      "quality_matches": true
+    }
+  },
+  {
+    "stage": "repair",
+    "call": 289,
+    "original_expansions": 53507,
+    "reference": {
+      "search": [
+        {
+          "call": "289",
+          "guided": "0",
+          "expanded": "53507",
+          "path_cost": "42464",
+          "maze_ms": "13.169"
+        }
+      ],
+      "field": [],
+      "quality_matches": true
+    },
+    "guided": {
+      "search": [
+        {
+          "call": "289",
+          "guided": "1",
+          "expanded": "337",
+          "path_cost": "42464",
+          "maze_ms": "0.118"
+        }
+      ],
+      "field": [
+        {
+          "call": "289",
+          "nodes": "1971840",
+          "best": "42460",
+          "setup_ms": "2.389",
+          "budget": "32768",
+          "settled": "8189",
+          "goals": "10"
+        }
+      ],
+      "quality_matches": true
+    }
+  }
+]

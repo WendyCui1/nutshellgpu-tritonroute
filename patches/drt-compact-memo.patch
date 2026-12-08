@@ -1,0 +1,295 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -101,111 +101,6 @@
+   return bits;
+ }
+ 
+-class WavefrontMemo
+-{
+- public:
+-  explicit WavefrontMemo(unsigned bits) : slots_(1u << bits), shift_(64 - bits) {}
+-
+-  void beginSearch(bool trace)
+-  {
+-    if (++generation_ == 0) {
+-      for (auto& slot : slots_) {
+-        slot.generation = 0;
+-      }
+-      ++generation_;
+-    }
+-    trace_ = trace;
+-    hits_ = 0;
+-  }
+-
+-  bool alreadyQueued(const FlexWavefrontGrid& state)
+-  {
+-    auto key = uint64_t{static_cast<uint32_t>(state.x())} * 0xd1342543de82ef95ULL
+-               + uint64_t{static_cast<uint32_t>(state.y())} * 0xc6bc279692b5cc83ULL
+-               + uint64_t{static_cast<uint32_t>(state.z())} * 0x9e3779b97f4a7c15ULL
+-               + uint64_t{state.getCost()} * 0x94d049bb133111ebULL;
+-    key ^= state.getBackTraceBuffer().to_ullong();
+-    key = (key ^ (key >> 31)) * 0xbf58476d1ce4e5b9ULL;
+-    auto& slot = slots_[key >> shift_];
+-    if (slot.generation == generation_ && !(*slot.state < state)
+-        && !(state < *slot.state)) {
+-      if (trace_) {
+-        ++hits_;
+-      }
+-      return true;
+-    }
+-    slot.state = state;
+-    slot.generation = generation_;
+-    return false;
+-  }
+-
+-  unsigned long long hits() const { return hits_; }
+-
+- private:
+-  struct Slot
+-  {
+-    std::optional<FlexWavefrontGrid> state;
+-    uint32_t generation = 0;
+-  };
+-  std::vector<Slot> slots_;
+-  unsigned shift_;
+-  uint32_t generation_ = 0;
+-  unsigned long long hits_ = 0;
+-  bool trace_ = false;
+-};
+-
+-thread_local WavefrontMemo* active_wavefront_memo = nullptr;
+-
+-class ScopedWavefrontMemo
+-{
+- public:
+-  explicit ScopedWavefrontMemo(bool eligible, bool trace)
+-      : previous_(active_wavefront_memo), trace_(trace)
+-  {
+-    active_wavefront_memo = nullptr;
+-    const unsigned bits = memoSlotBits();
+-    if (eligible && bits) {
+-      thread_local WavefrontMemo storage(bits);
+-      storage.beginSearch(trace);
+-      active_wavefront_memo = &storage;
+-    }
+-  }
+-
+-  ~ScopedWavefrontMemo()
+-  {
+-    if (trace_ && active_wavefront_memo) {
+-      std::fprintf(stderr, "HW2_DRT_WAVEFRONT_MEMO hits=%llu\n",
+-                   active_wavefront_memo->hits());
+-    }
+-    active_wavefront_memo = previous_;
+-  }
+-
+- private:
+-  WavefrontMemo* previous_;
+-  bool trace_;
+-};
+-
+-bool unseenWavefront(const FlexWavefrontGrid& state)
+-{
+-  return !active_wavefront_memo || !active_wavefront_memo->alreadyQueued(state);
+-}
+-}  // namespace
+-
+-
+-namespace {
+-unsigned wavefrontBucketShift()
+-{
+-  static const unsigned value = [] {
+-    const char* mode = std::getenv("HW2_DRT_BUCKET_QUEUE");
+-    if (mode && mode[0] >= '1' && mode[0] <= '3' && mode[1] == '\0') {
+-      return 10u + 2u * static_cast<unsigned>(mode[0] - '1');
+-    }
+-    return 0u;
+-  }();
+-  return value;
+-}
+-
+-
+ bool useCompactWavefront()
+ {
+   static const bool enabled = [] {
+@@ -234,6 +129,8 @@
+     state.getVLength(via_x_, via_y_);
+   }
+ 
++  bool operator==(const CompactWavefrontState&) const = default;
++
+   bool operator<(const CompactWavefrontState& other) const
+   {
+     if (priority_ != other.priority_) {
+@@ -287,6 +184,145 @@
+   frCoord turn_, via_x_, via_y_;
+ };
+ static_assert(sizeof(CompactWavefrontState) == 32);
++
++bool useCompactMemo()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_COMPACT_MEMO");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return DIRBITSIZE == 3 && WAVEFRONTBUFFERSIZE == 2 && enabled;
++}
++
++template <typename State>
++class WavefrontMemo
++{
++ public:
++  explicit WavefrontMemo(unsigned bits) : slots_(1u << bits), shift_(64 - bits) {}
++
++  void beginSearch(bool trace)
++  {
++    if (++generation_ == 0) {
++      for (auto& slot : slots_) {
++        slot.generation = 0;
++      }
++      ++generation_;
++    }
++    trace_ = trace;
++    hits_ = 0;
++  }
++
++  bool alreadyQueued(const FlexWavefrontGrid& state)
++  {
++    auto key = uint64_t{static_cast<uint32_t>(state.x())} * 0xd1342543de82ef95ULL
++               + uint64_t{static_cast<uint32_t>(state.y())} * 0xc6bc279692b5cc83ULL
++               + uint64_t{static_cast<uint32_t>(state.z())} * 0x9e3779b97f4a7c15ULL
++               + uint64_t{state.getCost()} * 0x94d049bb133111ebULL;
++    key ^= state.getBackTraceBuffer().to_ullong();
++    key = (key ^ (key >> 31)) * 0xbf58476d1ce4e5b9ULL;
++    auto& slot = slots_[key >> shift_];
++    const State key_state(state);
++    const bool equal = slot.generation == generation_ && [&] {
++      if constexpr (std::is_same_v<State, CompactWavefrontState>) {
++        return *slot.state == key_state;
++      } else {
++        return !(*slot.state < state) && !(state < *slot.state);
++      }
++    }();
++    if (equal) {
++      if (trace_) {
++        ++hits_;
++      }
++      return true;
++    }
++    slot.state = key_state;
++    slot.generation = generation_;
++    return false;
++  }
++
++  unsigned long long hits() const { return hits_; }
++
++ private:
++  struct Slot
++  {
++    std::optional<State> state;
++    uint32_t generation = 0;
++  };
++  std::vector<Slot> slots_;
++  unsigned shift_;
++  uint32_t generation_ = 0;
++  unsigned long long hits_ = 0;
++  bool trace_ = false;
++};
++
++thread_local WavefrontMemo<FlexWavefrontGrid>* active_wavefront_memo = nullptr;
++thread_local WavefrontMemo<CompactWavefrontState>* active_compact_memo = nullptr;
++
++class ScopedWavefrontMemo
++{
++ public:
++  explicit ScopedWavefrontMemo(bool eligible, bool trace, bool compact)
++      : previous_(active_wavefront_memo), previous_compact_(active_compact_memo), trace_(trace)
++  {
++    active_wavefront_memo = nullptr;
++    active_compact_memo = nullptr;
++    const unsigned bits = memoSlotBits();
++    if (eligible && bits) {
++      if (compact) {
++        thread_local WavefrontMemo<CompactWavefrontState> storage(bits);
++        storage.beginSearch(trace);
++        active_compact_memo = &storage;
++      } else {
++        thread_local WavefrontMemo<FlexWavefrontGrid> storage(bits);
++        storage.beginSearch(trace);
++        active_wavefront_memo = &storage;
++      }
++    }
++  }
++
++  ~ScopedWavefrontMemo()
++  {
++    if (trace_ && active_wavefront_memo) {
++      std::fprintf(stderr, "HW2_DRT_WAVEFRONT_MEMO hits=%llu\n",
++                   active_wavefront_memo->hits());
++    }
++    if (trace_ && active_compact_memo) {
++      std::fprintf(stderr, "HW2_DRT_WAVEFRONT_MEMO hits=%llu\n", active_compact_memo->hits());
++      std::fprintf(stderr, "HW2_DRT_COMPACT_MEMO entry_bytes=%zu\n", sizeof(CompactWavefrontState));
++    }
++    active_wavefront_memo = previous_;
++    active_compact_memo = previous_compact_;
++  }
++
++ private:
++  WavefrontMemo<FlexWavefrontGrid>* previous_;
++  WavefrontMemo<CompactWavefrontState>* previous_compact_;
++  bool trace_;
++};
++
++bool unseenWavefront(const FlexWavefrontGrid& state)
++{
++  if (active_compact_memo) {
++    return !active_compact_memo->alreadyQueued(state);
++  }
++  return !active_wavefront_memo || !active_wavefront_memo->alreadyQueued(state);
++}
++}  // namespace
++
++
++namespace {
++unsigned wavefrontBucketShift()
++{
++  static const unsigned value = [] {
++    const char* mode = std::getenv("HW2_DRT_BUCKET_QUEUE");
++    if (mode && mode[0] >= '1' && mode[0] <= '3' && mode[1] == '\0') {
++      return 10u + 2u * static_cast<unsigned>(mode[0] - '1');
++    }
++    return 0u;
++  }();
++  return value;
++}
++
+ 
+ bool useDirectFrontier()
+ {
+@@ -1776,16 +1812,20 @@
+     // Without NDR or graphics the queue comparison fully identifies an
+     // expansion. Predecessor writes remain in their original location before
+     // the insertion filter and the memo begins fresh for every retry.
++    const bool compact_queue = useCompactWavefront();
++    const bool compact_memo = useCompactMemo();
++    const bool can_pack = (compact_queue || compact_memo)
++        && xDim <= 65536 && yDim <= 65536 && zDim <= 256
++        && std::ranges::all_of(connComps, [&](const FlexMazeIdx& seed) {
++             return isValid(seed.x(), seed.y(), seed.z());
++           });
+     const ScopedWavefrontMemo memo(
+         !ndr_ && !debug_ && !graphics_ && drWorker_->getDRIter() < debugMazeIter,
+-        trace);
++        trace, compact_memo && can_pack);
+     const ScopedBufferedWavefront buffered(
+         !slack && !ndr_ && !debug_ && !graphics_
+         && drWorker_->getDRIter() < debugMazeIter, trace,
+-        useCompactWavefront() && xDim <= 65536 && yDim <= 65536 && zDim <= 256
+-            && std::ranges::all_of(connComps, [&](const FlexMazeIdx& seed) {
+-                 return isValid(seed.x(), seed.y(), seed.z());
+-               }));
++        compact_queue && can_pack);
+     const ScopedEdgeMemo edge_memo(
+         !ndr_ && !debug_ && !graphics_ && drWorker_->getDRIter() < debugMazeIter,
+         trace);

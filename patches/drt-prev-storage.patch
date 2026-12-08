@@ -1,0 +1,124 @@
+--- a/src/drt/src/dr/FlexGridGraph.h
++++ b/src/drt/src/dr/FlexGridGraph.h
+@@ -1068,6 +1068,8 @@
+     dsts_.shrink_to_fit();
+     guides_.clear();
+     guides_.shrink_to_fit();
++    std::vector<uint8_t>{}.swap(prev_dir_bytes_);
++    std::vector<frMIdx>{}.swap(touched_prev_dirs_);
+     xCoords_.clear();
+     xCoords_.shrink_to_fit();
+     yCoords_.clear();
+@@ -1181,6 +1183,9 @@
+ #endif
+   frVector<Node> nodes_;
+   std::vector<bool> prevDirs_;
++  std::vector<uint8_t> prev_dir_bytes_;
++  std::vector<frMIdx> touched_prev_dirs_;
++  bool keep_touched_prev_dirs_ = false;
+   std::vector<bool> srcs_;
+   std::vector<bool> dsts_;
+   std::vector<bool> guides_;
+@@ -1216,7 +1221,22 @@
+   // unsafe access, no idx check
+   void setPrevAstarNodeDir(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir)
+   {
+-    auto baseIdx = static_cast<std::size_t>(getIdx(x, y, z)) * 3;
++    const auto idx = getIdx(x, y, z);
++    if (!prev_dir_bytes_.empty()) {
++      auto& previous = prev_dir_bytes_[idx];
++      if (keep_touched_prev_dirs_ && previous == 0) {
++        // All callers commit a known direction. Switch to a contiguous
++        // clear once the set of written nodes is no longer sparse.
++        if (touched_prev_dirs_.size() < prev_dir_bytes_.size() / 32) {
++          touched_prev_dirs_.push_back(idx);
++        } else {
++          keep_touched_prev_dirs_ = false;
++        }
++      }
++      previous = static_cast<uint8_t>(dir);
++      return;
++    }
++    auto baseIdx = static_cast<std::size_t>(idx) * 3;
+     prevDirs_[baseIdx] = ((uint16_t) dir >> 2) & 1;
+     prevDirs_[baseIdx + 1] = ((uint16_t) dir >> 1) & 1;
+     prevDirs_[baseIdx + 2] = ((uint16_t) dir) & 1;
+@@ -1225,8 +1245,11 @@
+   // unsafe access, no check
+   frDirEnum getPrevAstarNodeDir(const FlexMazeIdx& idx) const
+   {
+-    auto baseIdx
+-        = static_cast<std::size_t>(getIdx(idx.x(), idx.y(), idx.z())) * 3;
++    const auto index = getIdx(idx.x(), idx.y(), idx.z());
++    if (!prev_dir_bytes_.empty()) {
++      return static_cast<frDirEnum>(prev_dir_bytes_[index]);
++    }
++    auto baseIdx = static_cast<std::size_t>(index) * 3;
+     return (frDirEnum) (((uint16_t) (prevDirs_[baseIdx]) << 2)
+                         + ((uint16_t) (prevDirs_[baseIdx + 1]) << 1)
+                         + ((uint16_t) (prevDirs_[baseIdx + 2]) << 0));
+--- a/src/drt/src/dr/FlexGridGraph.cpp
++++ b/src/drt/src/dr/FlexGridGraph.cpp
+@@ -4,6 +4,7 @@
+ #include "dr/FlexGridGraph.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <cstddef>
+ #include <fstream>
+ #include <iostream>
+@@ -24,6 +25,18 @@
+ using odb::dbTechLayerType;
+ 
+ namespace drt {
++namespace {
++int previousDirectionStorage()
++{
++  static const int mode = [] {
++    const char* value = std::getenv("HW2_DRT_PREDECESSOR_STORAGE");
++    return value && (value[0] == '1' || value[0] == '2') && value[1] == '\0'
++               ? value[0] - '0'
++               : 0;
++  }();
++  return mode;
++}
++}  // namespace
+ void FlexGridGraph::addAccessPointLocation(frLayerNum layer_num,
+                                            frCoord x_coord,
+                                            frCoord y_coord)
+@@ -97,7 +110,14 @@
+   srcs_.clear();
+   dsts_.clear();
+ 
+-  prevDirs_.resize(static_cast<std::size_t>(capacity) * 3, false);
++  prev_dir_bytes_.clear();
++  touched_prev_dirs_.clear();
++  keep_touched_prev_dirs_ = previousDirectionStorage() == 2;
++  if (previousDirectionStorage() != 0) {
++    prev_dir_bytes_.resize(capacity, 0);
++  } else {
++    prevDirs_.resize(static_cast<std::size_t>(capacity) * 3, false);
++  }
+   srcs_.resize(capacity, false);
+   dsts_.resize(capacity, false);
+   guides_.clear();
+@@ -538,7 +558,18 @@
+ 
+ void FlexGridGraph::resetPrevNodeDir()
+ {
+-  prevDirs_.assign(prevDirs_.size(), false);
++  if (prev_dir_bytes_.empty()) {
++    prevDirs_.assign(prevDirs_.size(), false);
++  } else if (keep_touched_prev_dirs_) {
++    for (const auto idx : touched_prev_dirs_) {
++      prev_dir_bytes_[idx] = 0;
++    }
++    touched_prev_dirs_.clear();
++  } else {
++    std::fill(prev_dir_bytes_.begin(), prev_dir_bytes_.end(), 0);
++    touched_prev_dirs_.clear();
++    keep_touched_prev_dirs_ = previousDirectionStorage() == 2;
++  }
+ }
+ 
+ // print the grid graph with edge and vertex for debug purpose

@@ -1,0 +1,37 @@
+{
+  "cap3": [
+    {
+      "pass_index": 0,
+      "markers": 62120,
+      "seconds": 75.557099
+    },
+    {
+      "pass_index": 1,
+      "markers": 8129,
+      "seconds": 189.813788
+    },
+    {
+      "pass_index": 2,
+      "markers": 522,
+      "seconds": 109.758798
+    }
+  ],
+  "cap2": [
+    {
+      "pass_index": 0,
+      "markers": 62120,
+      "seconds": 75.072964
+    },
+    {
+      "pass_index": 1,
+      "markers": 9379,
+      "seconds": 155.472238
+    },
+    {
+      "pass_index": 2,
+      "markers": 721,
+      "seconds": 129.420789
+    }
+  ],
+  "three_pass_seconds_saved": 15.163693999999964
+}

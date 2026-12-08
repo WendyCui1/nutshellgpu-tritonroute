@@ -1,0 +1,11 @@
+{
+  "checked_files": 560,
+  "different_files": [
+    ".git_archival.txt"
+  ],
+  "missing_files": [],
+  "archive_sha256": "3e3f005484c1d761190a0ee50f7c18669b8781c7b1c9d60f42c39487bec25aa8",
+  "git_tree_truncated": false,
+  "accepted_metadata_substitution": ".git_archival.txt: upstream export-subst; all 559 remaining blobs identical",
+  "upstream_archival_template": "node: $Format:%H$\nnode-date: $Format:%cI$\ndescribe-name: $Format:%(describe:tags=true,match=*[0-9]*)$\nref-names: $Format:%D$\n"
+}

@@ -1,0 +1,49 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -669,6 +669,46 @@
+                                     const odb::Point& centerPt,
+                                     bool route_with_jumpers)
+ {
++  static const bool indexed_neighbors = [] {
++    const char* mode = std::getenv("HW2_DRT_INDEXED_NEIGHBORS");
++    return mode && mode[0] == '1' && mode[1] == '\0';
++  }();
++  if (indexed_neighbors && !ndr_ && !debug_ && !graphics_) {
++    const auto x = currGrid.x(), y = currGrid.y(), z = currGrid.z();
++    const auto source = getIdx(x, y, z);
++    const auto immediate_reversal = static_cast<frDirEnum>(
++        OPPOSITEDIR - static_cast<int>(currGrid.getLastDir()));
++    for (const auto dir : frDirEnumAll) {
++      if (dir == immediate_reversal) {
++        continue;
++      }
++      auto next_x = x, next_y = y, next_z = z;
++      getNextGrid(next_x, next_y, next_z, dir);
++      if (!isValid(next_x, next_y, next_z)) {
++        continue;
++      }
++      const auto dest = getIdx(next_x, next_y, next_z);
++      const bool positive
++          = dir == frDirEnum::E || dir == frDirEnum::N || dir == frDirEnum::U;
++      const auto& canonical = nodes_[positive ? source : dest];
++      const auto axis = positive ? dir : static_cast<frDirEnum>(OPPOSITEDIR - static_cast<int>(dir));
++      const bool connected = axis == frDirEnum::E ? canonical.hasEastEdge
++                             : axis == frDirEnum::N ? canonical.hasNorthEdge
++                                                   : canonical.hasUpEdge;
++      if (!connected || srcs_[dest]) {
++        continue;
++      }
++      const auto bits = static_cast<std::size_t>(dest) * 3;
++      const bool has_predecessor
++          = prev_dir_bytes_.empty()
++                ? (prevDirs_[bits] || prevDirs_[bits + 1] || prevDirs_[bits + 2])
++                : prev_dir_bytes_[dest] != 0;
++      if (!has_predecessor) {
++        expand(currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
++      }
++    }
++    return;
++  }
+   for (const auto dir : frDirEnumAll) {
+     if (isExpandable(currGrid, dir)) {
+       expand(currGrid,

@@ -1,0 +1,109 @@
+--- a/FlexGridGraph_maze.cpp
++++ b/FlexGridGraph_maze.cpp
+@@ -2476,7 +2476,17 @@
+ 
+   const bool trace = traceMazeSearch();
+   unsigned long long expanded = 0;
+-  const auto attempt = [&](unsigned slack, frCost dominance_limit) {
++  static thread_local unsigned query_number = 0;
++  const unsigned call = ++query_number;
++  static const size_t gpu_threshold = [] {
++    const char* value = std::getenv("HW2_DRT_GPU_TRIGGER");
++    return value ? static_cast<size_t>(std::stoul(value)) : size_t{0};
++  }();
++  const char* gpu_library = std::getenv("HW2_DRT_GPU_FIELD_LIBRARY");
++  bool interrupted = false;
++  const auto attempt = [&](unsigned slack, frCost dominance_limit,
++                           size_t remaining = 0, bool use_gpu = false) {
++    const bool probe = remaining != 0;
+     TargetGeometry target;
+     const auto target_mode = targetGeometryMode();
+     const bool enable_target = target_mode && !ndr_ && !debug_ && !graphics_
+@@ -2544,8 +2554,6 @@
+         trace);
+     expanded = 0;
+     wavefront_.cleanup();
+-    static thread_local unsigned probe_call=0;
+-    unsigned call=++probe_call;
+     static const unsigned selected=[] {
+       const char* value=std::getenv("HW2_DRT_POTENTIAL_CALL");
+       return value ? static_cast<unsigned>(std::stoul(value)) : 0u;
+@@ -2559,8 +2567,7 @@
+     const bool selected_call=call==selected && !ndr_ && !slack && !dominance_limit
+                              && wrong_way_watermark_multiplier_==1.0f;
+     const auto query_start = selected_call ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+-    const char* gpu_library = std::getenv("HW2_DRT_GPU_FIELD_LIBRARY");
+-    if (selected_call && gpu_library) {
++    if ((use_gpu || selected_call) && gpu_library) {
+       const auto started = std::chrono::steady_clock::now();
+       using Function = int (*)(int,int,int,const void*,const int*,int,void*);
+       static const Function solve_field = [gpu_library]() {
+@@ -2607,8 +2614,13 @@
+       field.ny=yDim;
+       field.distance.resize(total);
+       const auto packed = std::chrono::steady_clock::now();
+-      if (solve_field(xDim,yDim,zDim,graph.data(),goals.data(),goals.size(),field.distance.data()))
++      if (solve_field(xDim,yDim,zDim,graph.data(),goals.data(),goals.size(),field.distance.data())) {
++        if (use_gpu) {
++          std::fprintf(stderr, "HW2_GPU_FIELD_FAILED call=%u\n", call);
++          return false;
++        }
+         throw std::runtime_error("CUDA field solve failed");
++      }
+       uint64_t best=UINT64_MAX;
+       for (const auto& seed:connComps)
+         best=std::min(best,field.distance[(seed.z()*yDim+seed.y())*xDim+seed.x()]);
+@@ -2767,6 +2779,16 @@
+       if (dominance.memo && dominance.memo->dominated(currGrid, trace)) {
+         continue;
+       }
++      if (probe) {
++        if (remaining == 0) {
++          interrupted = true;
++          if (trace) {
++            std::fprintf(stderr, "HW2_GUIDANCE_RESTART call=%u expanded=%zu\n", call, gpu_threshold);
++          }
++          return false;
++        }
++        --remaining;
++      }
+       if (trace) {
+         ++expanded;
+       }
+@@ -2774,7 +2796,7 @@
+       expandWavefront(
+           currGrid, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
+     }
+-    if (trace && !slack && !dominance_limit) {
++    if (trace && !slack && !dominance_limit && !use_gpu) {
+       emitMazePath(path, false, expanded);
+     }
+     return false;
+@@ -2843,6 +2865,27 @@
+     // Re-run without a limit and with the same clean predecessor state.
+     resetPrevNodeDir();
+   }
++  if (gpu_threshold && gpu_library && !slack && !dominanceSlotBits() && !ndr_
++      && !debug_ && !graphics_ && wrong_way_watermark_multiplier_ == 1.0f
++      && xDim > 0 && xDim <= 65536 && yDim > 0 && yDim <= 65536 && zDim > 0 && zDim <= 256
++      && uint64_t(xDim) * yDim * zDim <= 2000000
++      && !connComps.empty() && heuristicWeightNumerator() == 2
++      && drWorker_->getDRIter() < debugMazeIter
++      && std::ranges::all_of(connComps, [&](const FlexMazeIdx& seed) {
++           return isValid(seed.x(), seed.y(), seed.z());
++         })) {
++    const bool found = attempt(0, 0, gpu_threshold);
++    if (found || !interrupted) {
++      return found;
++    }
++    // Traceback alone commits a path. Rebuild the frontier from its original
++    // seeds before applying the history-independent device lower bound.
++    resetPrevNodeDir();
++    if (attempt(0, 0, 0, true)) {
++      return true;
++    }
++    resetPrevNodeDir();
++  }
+   return attempt(0, 0);
+ }
+ 

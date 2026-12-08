@@ -1,0 +1,7 @@
+/build/
+/runs/
+/setup/course-env.sh
+/setup/gpu-env.sh
+__pycache__/
+*.pyc
+.DS_Store

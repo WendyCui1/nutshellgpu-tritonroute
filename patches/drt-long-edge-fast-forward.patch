@@ -1,0 +1,81 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -1538,6 +1538,46 @@
+                                              nextWavefrontGrid.z())) {
+     nextWavefrontGrid.setSrcTaperBox(currGrid.getSrcTaperBox());
+   }
++  static const bool long_edge_fast_forward = [] {
++    const char* value = std::getenv("HW2_DRT_LONG_EDGE");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  static thread_local unsigned long_edge_depth = 0;
++  const auto fast_forward_corridor = [&](FlexWavefrontGrid& state) {
++    if (!long_edge_fast_forward || ndr_ || debug_ || graphics_
++        || wrong_way_watermark_multiplier_ != 1.0f
++        || drWorker_->getDRIter() >= debugMazeIter || long_edge_depth >= 64
++        || isDst(state.x(), state.y(), state.z())
++        || isSrc(state.x(), state.y(), state.z())) {
++      return false;
++    }
++    const auto dir = state.getLastDir();
++    if (dir == frDirEnum::UNKNOWN || dir == frDirEnum::U || dir == frDirEnum::D) {
++      return false;
++    }
++    const auto reverse_dir = static_cast<frDirEnum>(
++        OPPOSITEDIR - static_cast<int>(dir));
++    if (!hasEdge(state.x(), state.y(), state.z(), dir)
++        || !hasEdge(state.x(), state.y(), state.z(), reverse_dir)) {
++      return false;
++    }
++    for (const auto candidate : frDirEnumAll) {
++      if (candidate != dir && candidate != reverse_dir
++          && hasEdge(state.x(), state.y(), state.z(), candidate)) {
++        return false;
++      }
++    }
++    if (state.getCost() > frontier_limit_) {
++      return true;
++    }
++    if (!unseenWavefront(state)) {
++      return true;
++    }
++    ++long_edge_depth;
++    expandWavefront(state, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
++    --long_edge_depth;
++    return true;
++  };
+   // update wavefront buffer
+   const auto tailDir = integer_traceback
+                            ? static_cast<frDirEnum>(previous_bits >> DIRBITSIZE)
+@@ -1571,9 +1611,11 @@
+       }
+       // Commit the predecessor even if this candidate has a score above
+       // the frontier limit. The unbounded search commits at insertion.
+-      if (nextWavefrontGrid.getCost() <= frontier_limit_
+-        && unseenWavefront(nextWavefrontGrid)) {
+-        queueWavefrontState(wavefront_, nextWavefrontGrid);
++      if (nextWavefrontGrid.getCost() <= frontier_limit_) {
++        if (!fast_forward_corridor(nextWavefrontGrid)
++            && unseenWavefront(nextWavefrontGrid)) {
++          queueWavefrontState(wavefront_, nextWavefrontGrid);
++        }
+       }
+     }
+   } else {
+@@ -1583,10 +1625,12 @@
+       nextWavefrontGrid.setParentId(currGrid.getId());
+       printExpansion(nextWavefrontGrid, "Pushing");
+     }
+-    if (nextWavefrontGrid.getCost() <= frontier_limit_
+-        && unseenWavefront(nextWavefrontGrid)) {
+-      queueWavefrontState(wavefront_, nextWavefrontGrid);
+-    }
++    if (nextWavefrontGrid.getCost() <= frontier_limit_) {
++        if (!fast_forward_corridor(nextWavefrontGrid)
++            && unseenWavefront(nextWavefrontGrid)) {
++          queueWavefrontState(wavefront_, nextWavefrontGrid);
++        }
++      }
+   }
+   if (drWorker_->getDRIter() >= debugMazeIter) {
+     std::cout << "Creating " << nextWavefrontGrid.x() << " "

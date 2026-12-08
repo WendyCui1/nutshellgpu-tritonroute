@@ -1,0 +1,75 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -6,7 +6,10 @@
+ #include <atomic>
+ #include <bit>
+ #include <bitset>
++#include <chrono>
+ #include <cmath>
++#include <fstream>
++#include <stdexcept>
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -2457,6 +2460,9 @@
+                     std::max(dstMazeIdx2.z(), mi.z()));
+   }
+ 
++  const char* dump = std::getenv("HW2_DRT_STATIC_GRAPH");
++  const auto search_start = dump ? std::chrono::steady_clock::now()
++                                 : std::chrono::steady_clock::time_point{};
+   const bool trace = traceMazeSearch();
+   unsigned long long expanded = 0;
+   const auto attempt = [&](unsigned slack, frCost dominance_limit) {
+@@ -2610,6 +2616,51 @@
+                   << " g " << currGrid.getPathCost() << "\n";
+       }
+       if (isDst(currGrid.x(), currGrid.y(), currGrid.z())) {
++        // Diagnostic single-worker replay: export the first long standard-net search.
++        static thread_local bool captured = false;
++        if (dump && !captured && expanded >= 100000 && !ndr_
++            && wrong_way_watermark_multiplier_ == 1.0f) {
++          const double search_ms = std::chrono::duration<double, std::milli>(
++              std::chrono::steady_clock::now() - search_start).count();
++          std::ofstream out(dump, std::ios::binary);
++          out.exceptions(std::ios::failbit | std::ios::badbit);
++          const auto write = [&](uint32_t word) {
++            out.write(reinterpret_cast<const char*>(&word), sizeof(word));
++          };
++          write(0x47525431); write(xDim); write(yDim); write(zDim);
++          write(connComps.size());
++          const auto linear = [&](int x, int y, int z) {
++            return (z * yDim + y) * xDim + x;
++          };
++          for (const auto& seed : connComps) write(linear(seed.x(), seed.y(), seed.z()));
++          write(currGrid.getPathCost());
++          for (int z = 0; z < zDim; ++z) {
++            auto* layer = getTech()->getLayer(getLayerNum(z));
++            for (int y = 0; y < yDim; ++y) {
++              for (int x = 0; x < xDim; ++x) {
++                write(isDst(x,y,z));
++                for (const auto d : {frDirEnum::E, frDirEnum::W, frDirEnum::N,
++                                     frDirEnum::S, frDirEnum::U, frDirEnum::D}) {
++                  frMIdx nx=x, ny=y, nz=z;
++                  getNextGrid(nx,ny,nz,d);
++                  constexpr uint32_t missing = std::numeric_limits<uint32_t>::max();
++                  uint32_t cost = missing;
++                  if (isValid(nx, ny, nz) && hasEdge(x, y, z, d)) {
++                    cost = getCosts(x, y, z, d, layer, false, route_with_jumpers);
++                    if (cost == missing) {
++                      throw std::runtime_error("static cost collides with missing edge");
++                    }
++                  }
++                  write(cost);
++                }
++              }
++            }
++          }
++          out.close();
++          captured = true;
++          std::fprintf(stderr,"HW2_STATIC_GRAPH nodes=%d expanded=%llu traced_search_ms=%.3f\n",
++                       xDim*yDim*zDim,expanded,search_ms);
++        }
+         traceBackPath(currGrid, path, connComps, ccMazeIdx1, ccMazeIdx2);
+         if (trace) {
+           emitMazePath(path, true, expanded);

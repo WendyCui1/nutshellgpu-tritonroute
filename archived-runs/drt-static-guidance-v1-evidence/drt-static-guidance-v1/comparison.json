@@ -1,0 +1,68 @@
+{
+  "initial": {
+    "field": {
+      "call": "15",
+      "nodes": "1436544",
+      "best": "25630",
+      "setup_ms": "156.177"
+    },
+    "searches": {
+      "reference": {
+        "call": "15",
+        "guided": "0",
+        "expanded": "194884",
+        "path_cost": "55075",
+        "maze_ms": "46.994"
+      },
+      "guided": {
+        "call": "15",
+        "guided": "1",
+        "expanded": "32050",
+        "path_cost": "55075",
+        "maze_ms": "8.450"
+      }
+    },
+    "quality": {
+      "routes": true,
+      "drc": true,
+      "markers": true
+    },
+    "selected_routes": [
+      "HW2_MAZE_TRACE found=1 points=7 path=01a368bf58b9d402",
+      "HW2_MAZE_TRACE found=1 points=7 path=01a368bf58b9d402"
+    ]
+  },
+  "repair": {
+    "field": {
+      "call": "349",
+      "nodes": "1971840",
+      "best": "66760",
+      "setup_ms": "199.654"
+    },
+    "searches": {
+      "reference": {
+        "call": "349",
+        "guided": "0",
+        "expanded": "140426",
+        "path_cost": "66770",
+        "maze_ms": "36.371"
+      },
+      "guided": {
+        "call": "349",
+        "guided": "1",
+        "expanded": "950",
+        "path_cost": "66770",
+        "maze_ms": "0.356"
+      }
+    },
+    "quality": {
+      "routes": true,
+      "drc": true,
+      "markers": true
+    },
+    "selected_routes": [
+      "HW2_MAZE_TRACE found=1 points=12 path=90d504fcbe02c589",
+      "HW2_MAZE_TRACE found=1 points=12 path=90d504fcbe02c589"
+    ]
+  }
+}

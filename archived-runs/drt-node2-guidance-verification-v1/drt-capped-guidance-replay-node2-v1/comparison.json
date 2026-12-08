@@ -1,0 +1,192 @@
+{
+  "initial": {
+    "reference": {
+      "call": "15",
+      "guided": "0",
+      "expanded": "194884",
+      "path_cost": "55075",
+      "maze_ms": "47.815"
+    },
+    "budgets": {
+      "512": {
+        "field": {
+          "call": "15",
+          "nodes": "1436544",
+          "best": "25630",
+          "setup_ms": "0.090",
+          "budget": "512",
+          "settled": "125",
+          "goals": "1"
+        },
+        "forward": {
+          "call": "15",
+          "guided": "1",
+          "expanded": "190298",
+          "path_cost": "55075",
+          "maze_ms": "49.335"
+        },
+        "bound_check": {
+          "checked_nodes": "1436544",
+          "reachable": "526603",
+          "exact_reachable": "125"
+        },
+        "setup_plus_forward_ms": 49.425000000000004,
+        "same_selected_route": true,
+        "same_worker_routes": true,
+        "same_markers": true,
+        "same_drc": true
+      },
+      "4096": {
+        "field": {
+          "call": "15",
+          "nodes": "1436544",
+          "best": "25630",
+          "setup_ms": "0.075",
+          "budget": "4096",
+          "settled": "125",
+          "goals": "1"
+        },
+        "forward": {
+          "call": "15",
+          "guided": "1",
+          "expanded": "190298",
+          "path_cost": "55075",
+          "maze_ms": "49.838"
+        },
+        "bound_check": {
+          "checked_nodes": "1436544",
+          "reachable": "526603",
+          "exact_reachable": "125"
+        },
+        "setup_plus_forward_ms": 49.913000000000004,
+        "same_selected_route": true,
+        "same_worker_routes": true,
+        "same_markers": true,
+        "same_drc": true
+      },
+      "32768": {
+        "field": {
+          "call": "15",
+          "nodes": "1436544",
+          "best": "25630",
+          "setup_ms": "0.074",
+          "budget": "32768",
+          "settled": "125",
+          "goals": "1"
+        },
+        "forward": {
+          "call": "15",
+          "guided": "1",
+          "expanded": "190298",
+          "path_cost": "55075",
+          "maze_ms": "52.098"
+        },
+        "bound_check": {
+          "checked_nodes": "1436544",
+          "reachable": "526603",
+          "exact_reachable": "125"
+        },
+        "setup_plus_forward_ms": 52.172,
+        "same_selected_route": true,
+        "same_worker_routes": true,
+        "same_markers": true,
+        "same_drc": true
+      }
+    }
+  },
+  "repair": {
+    "reference": {
+      "call": "349",
+      "guided": "0",
+      "expanded": "140426",
+      "path_cost": "66770",
+      "maze_ms": "36.313"
+    },
+    "budgets": {
+      "512": {
+        "field": {
+          "call": "349",
+          "nodes": "1971840",
+          "best": "34910",
+          "setup_ms": "0.179",
+          "budget": "512",
+          "settled": "512",
+          "goals": "17"
+        },
+        "forward": {
+          "call": "349",
+          "guided": "1",
+          "expanded": "140071",
+          "path_cost": "66770",
+          "maze_ms": "36.961"
+        },
+        "bound_check": {
+          "checked_nodes": "1971840",
+          "reachable": "606192",
+          "exact_reachable": "522"
+        },
+        "setup_plus_forward_ms": 37.14,
+        "same_selected_route": true,
+        "same_worker_routes": true,
+        "same_markers": true,
+        "same_drc": true
+      },
+      "4096": {
+        "field": {
+          "call": "349",
+          "nodes": "1971840",
+          "best": "41945",
+          "setup_ms": "1.318",
+          "budget": "4096",
+          "settled": "4096",
+          "goals": "17"
+        },
+        "forward": {
+          "call": "349",
+          "guided": "1",
+          "expanded": "125600",
+          "path_cost": "66770",
+          "maze_ms": "34.732"
+        },
+        "bound_check": {
+          "checked_nodes": "1971840",
+          "reachable": "606192",
+          "exact_reachable": "4097"
+        },
+        "setup_plus_forward_ms": 36.05,
+        "same_selected_route": true,
+        "same_worker_routes": true,
+        "same_markers": true,
+        "same_drc": true
+      },
+      "32768": {
+        "field": {
+          "call": "349",
+          "nodes": "1971840",
+          "best": "53355",
+          "setup_ms": "10.608",
+          "budget": "32768",
+          "settled": "32768",
+          "goals": "17"
+        },
+        "forward": {
+          "call": "349",
+          "guided": "1",
+          "expanded": "55403",
+          "path_cost": "66770",
+          "maze_ms": "15.104"
+        },
+        "bound_check": {
+          "checked_nodes": "1971840",
+          "reachable": "606192",
+          "exact_reachable": "32770"
+        },
+        "setup_plus_forward_ms": 25.712,
+        "same_selected_route": true,
+        "same_worker_routes": true,
+        "same_markers": true,
+        "same_drc": true
+      }
+    }
+  }
+}

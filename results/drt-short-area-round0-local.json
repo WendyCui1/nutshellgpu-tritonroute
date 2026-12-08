@@ -1,0 +1,13 @@
+{
+  "platform": "arm64 macOS",
+  "scope": "Local post-round DEF replay of the short overlap predicate, excluding fixed cell and special-net metal. All wire and routed-via shapes are loaded before timing.",
+  "archive": "drt-axis-native-round0-v1-evidence.tgz",
+  "archive_sha256": "44c3e719695621e6ccf4c65f2e7255f40bfa6dc050b23213b10410faa75f1d45",
+  "def_sha256": "0c343cfe36ea7e4d0a134cc5fb3166029e47a3105e27f979322a4f3683d2059a",
+  "drc_sha256": "95342d5f683da0ea317fdf139fa4b1e6a53aa47d2488e8d0b66818019f5b4e16",
+  "fixture_sha256": "7f02ea185a2c8a8b410490b7f9ee4d5752ade9251b4a0c241f667b21fd5cec2a",
+  "klayout_version": "0.30.7",
+  "boost_version": "1.89.0",
+  "fixture_summary": "{'two_signal_or_supply_nets': 9798, 'other': 202, 'excluded_special_nets': 1, 'wire_rects': 96642, 'via_rects': 103130, 'verified_signal_vias': 240725} net_layers= 2965 empty_net_layers= 0",
+  "measurement": "queries=9797 independent_checks=19594 hits@elapsed A B B A 9779@785.866ms 9779@10.7232ms 9779@10.5451ms 9779@794.472ms "
+}

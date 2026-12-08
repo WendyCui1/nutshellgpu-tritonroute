@@ -1,0 +1,2 @@
+total_cells,chip_area_um2,time_synth,time_floorplan,time_placement,time_cts,time_global_route,time_detail_route,time_rcx,time_sta,time_gds_write,WNS,TNS,DRV_count,DRC_result,LVS_result
+24275,879206.28,100.60,5.04,10.07,15.10,15.10,3200.88,10.07,10.07,15.12,-259.68,-430968.06,0,NA,NA

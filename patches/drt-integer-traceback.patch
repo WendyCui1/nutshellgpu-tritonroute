@@ -1,0 +1,93 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -546,6 +546,18 @@
+  private:
+   bool trace_;
+ };
++}  // namespace
++
++
++namespace {
++bool useIntegerTraceback()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_INTEGER_TRACEBACK");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return WAVEFRONTBUFFERSIZE == 2 && enabled;
++}
+ }  // namespace
+ 
+ void FlexGridGraph::printExpansion(const FlexWavefrontGrid& currGrid,
+@@ -700,6 +712,13 @@
+     nextTLength = std::numeric_limits<frCoord>::max();
+   }
+ 
++  const bool integer_traceback = useIntegerTraceback() && !debug_;
++  const auto previous_buffer = currGrid.getBackTraceBuffer();
++  const auto previous_bits = integer_traceback ? previous_buffer.to_ulong() : 0;
++  const auto child_traceback = integer_traceback
++      ? std::bitset<WAVEFRONTBITSIZE>((previous_bits << DIRBITSIZE)
++                                        | static_cast<unsigned>(dir))
++      : previous_buffer;
+   FlexWavefrontGrid nextWavefrontGrid(
+       gridX,
+       gridY,
+@@ -715,7 +734,7 @@
+            && drWorker_->getDRIter() < debugMazeIter))
+           ? addWatermarkCosts(nextPathCost, nextEstCost)
+           : nextPathCost + nextEstCost,
+-      currGrid.getBackTraceBuffer());
++      child_traceback);
+   if (dir == frDirEnum::U || dir == frDirEnum::D) {
+     nextWavefrontGrid.resetLength();
+     if (dir == frDirEnum::U) {
+@@ -731,11 +750,21 @@
+     nextWavefrontGrid.setSrcTaperBox(currGrid.getSrcTaperBox());
+   }
+   // update wavefront buffer
+-  auto tailDir = nextWavefrontGrid.shiftAddBuffer(dir);
++  const auto tailDir = integer_traceback
++                           ? static_cast<frDirEnum>(previous_bits >> DIRBITSIZE)
++                           : nextWavefrontGrid.shiftAddBuffer(dir);
+   // non-buffer enablement is faster for ripup all
+   // commit grid prev direction if needed
+-  auto tailIdx = getTailIdx(nextIdx, nextWavefrontGrid);
++  FlexMazeIdx tailIdx;
++  if (!integer_traceback) {
++    tailIdx = getTailIdx(nextIdx, nextWavefrontGrid);
++  }
+   if (tailDir != frDirEnum::UNKNOWN) {
++    if (integer_traceback) {
++      auto tail_x = currGrid.x(), tail_y = currGrid.y(), tail_z = currGrid.z();
++      getPrevGrid(tail_x, tail_y, tail_z, currGrid.getLastDir());
++      tailIdx.set(tail_x, tail_y, tail_z);
++    }
+     if (getPrevAstarNodeDir(tailIdx) == frDirEnum::UNKNOWN
+         || getPrevAstarNodeDir(tailIdx) == tailDir) {
+       setPrevAstarNodeDir(tailIdx.x(), tailIdx.y(), tailIdx.z(), tailDir);
+@@ -1406,14 +1435,22 @@
+   int currX = currGrid.x(), currY = currGrid.y(), currZ = currGrid.z();
+   // pop content in buffer
+   auto backTraceBuffer = currGrid.getBackTraceBuffer();
++  const bool integer_traceback = useIntegerTraceback() && !debug_;
++  auto traceback_bits = integer_traceback ? backTraceBuffer.to_ulong() : 0;
++  constexpr unsigned direction_mask = (1u << DIRBITSIZE) - 1;
+   for (int i = 0; i < WAVEFRONTBUFFERSIZE; ++i) {
+     // current grid is src
+     if (isSrc(currX, currY, currZ)) {
+       break;
+     }
+     // get last direction
+-    currDir = getLastDir(backTraceBuffer);
+-    backTraceBuffer >>= DIRBITSIZE;
++    if (integer_traceback) {
++      currDir = static_cast<frDirEnum>(traceback_bits & direction_mask);
++      traceback_bits >>= DIRBITSIZE;
++    } else {
++      currDir = getLastDir(backTraceBuffer);
++      backTraceBuffer >>= DIRBITSIZE;
++    }
+     if (currDir == frDirEnum::UNKNOWN) {
+       std::cout << "Warning: unexpected direction in tracBackPath\n";
+       break;

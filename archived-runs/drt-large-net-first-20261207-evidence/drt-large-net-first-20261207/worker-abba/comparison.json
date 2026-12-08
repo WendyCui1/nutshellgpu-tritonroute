@@ -1,0 +1,43 @@
+{
+  "runs": {
+    "baseline_a": {
+      "elapsed_s": 17.137591468,
+      "rss_kb": 961048,
+      "exit_code": 0,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1498259914 maze_ns=1193674553 gc_ns=147917147 maze_calls=750 gc_calls=585",
+      "searches": 750,
+      "not_found": 0,
+      "markers_tail": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+    },
+    "candidate_a": {
+      "elapsed_s": 16.959105214,
+      "rss_kb": 963556,
+      "exit_code": 0,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1509897301 maze_ns=1203794334 gc_ns=148027287 maze_calls=750 gc_calls=585",
+      "searches": 750,
+      "not_found": 0,
+      "markers_tail": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+    },
+    "candidate_b": {
+      "elapsed_s": 16.928040201,
+      "rss_kb": 962780,
+      "exit_code": 0,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1528423196 maze_ns=1222577916 gc_ns=148171399 maze_calls=750 gc_calls=585",
+      "searches": 750,
+      "not_found": 0,
+      "markers_tail": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+    },
+    "baseline_b": {
+      "elapsed_s": 17.095552296,
+      "rss_kb": 965352,
+      "exit_code": 0,
+      "profile": "HW2_DRT_WORKER iter=0 total_ns=1498470599 maze_ns=1193204302 gc_ns=148305049 maze_calls=750 gc_calls=585",
+      "searches": 750,
+      "not_found": 0,
+      "markers_tail": "[DEBUG DRT-autotuner] End number of markers 93. Updated=true"
+    }
+  },
+  "baseline_mean_s": 17.116571882000002,
+  "candidate_mean_s": 16.943572707500003,
+  "speedup": 1.0102103126351518
+}

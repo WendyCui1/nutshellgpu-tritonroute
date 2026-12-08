@@ -1,0 +1,29 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -1366,7 +1366,7 @@
+   if (terms) {
+     active_edge_terms = terms;
+   }
+-  nextPathCost = getNextPathCost(currGrid, dir, route_with_jumpers, edge_view);
++  [[clang::always_inline]] nextPathCost = getNextPathCost(currGrid, dir, route_with_jumpers, edge_view);
+   if (terms) {
+     active_edge_terms = nullptr;
+   }
+@@ -1652,7 +1652,7 @@
+           length = positive ? yCoords_[ny] - yCoords_[y] : yCoords_[y] - yCoords_[ny];
+         }
+         const EdgeView view{{nx, ny, nz}, source, dest, length};
+-        expand(currGrid, Dir, dstMazeIdx1, dstMazeIdx2, centerPt,
++        [[clang::always_inline]] expand(currGrid, Dir, dstMazeIdx1, dstMazeIdx2, centerPt,
+                route_with_jumpers, shared, &view);
+       };
+       // Same enumeration order as frDirEnumAll, including side effects of
+@@ -1924,7 +1924,7 @@
+   if (wrong_way_watermark_multiplier_ != 1.0f) {
+     return getNextPathCostImpl<true>(currGrid, dir, route_with_jumpers, edge_view);
+   }
+-  return getNextPathCostImpl<false>(currGrid, dir, route_with_jumpers, edge_view);
++  [[clang::always_inline]] return getNextPathCostImpl<false>(currGrid, dir, route_with_jumpers, edge_view);
+ }
+ 
+ template <bool kWatermark>

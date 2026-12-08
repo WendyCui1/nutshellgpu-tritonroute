@@ -1,0 +1,7 @@
+# NutShellGPUbackend / Version：1.0 / Authors：Di Zhao (zhaodi@ucas.ac.cn), Trae CN
+# ABC dont_use 清单（每行一个正则，匹配单元名）——逐字对齐 ORFS sky130hd DONT_USE_CELLS
+# probe_*：探针单元，所有层都带金属形状，不能进正常逻辑
+# lpflow_*：多电源域（isolation/level-shifter/keep-alive）单元，本设计单电源域
+sky130_fd_sc_hd__probe_p_8
+sky130_fd_sc_hd__probec_p_8
+sky130_fd_sc_hd__lpflow_.*

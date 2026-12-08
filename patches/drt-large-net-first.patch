@@ -1,0 +1,28 @@
+--- results/drt-large-net-first-20261207/FlexDR_maze_original.cpp	2026-12-07 04:48:33
++++ results/drt-large-net-first-20261207/FlexDR_maze_large_first_fixed.cpp	2026-12-07 04:50:30
+@@ -1652,6 +1652,10 @@
+     int mazeIter,
+     std::vector<drNet*>& rerouteNets)
+ {
++  static const bool large_nets_first = [] {
++    const char* value = std::getenv("HW2_DRT_LARGE_NETS_FIRST");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
+   auto rerouteNetsComp = [](drNet* const& a, drNet* const& b) {
+     if (a->getPriority() > b->getPriority()) {
+       return true;
+@@ -1675,7 +1679,13 @@
+     const int pinsB = b->getNumPinsIn();
+     const auto idA = a->getId();
+     const auto idB = b->getId();
+-    return std::tie(pinsA, areaA, idA) < std::tie(pinsB, areaB, idB);
++    if (pinsA != pinsB) {
++      return large_nets_first ? pinsA > pinsB : pinsA < pinsB;
++    }
++    if (areaA != areaB) {
++      return large_nets_first ? areaA > areaB : areaA < areaB;
++    }
++    return idA < idB;
+   };
+   // sort
+   if (mazeIter == 0) {

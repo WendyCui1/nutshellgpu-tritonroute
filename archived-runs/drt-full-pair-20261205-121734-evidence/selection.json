@@ -1,0 +1,139 @@
+{
+  "selected": "fused_indexed_bucket_stale",
+  "flags": [
+    "HW2_DRT_GROUP_EDGE_LOADS=1",
+    "HW2_DRT_FIXED_CORNER_INDEX=1",
+    "HW2_DRT_PREDECESSOR_STORAGE=2",
+    "HW2_DRT_WAVEFRONT_MEMO=1",
+    "HW2_DRT_BUCKET_QUEUE=2",
+    "HW2_DRT_BUCKET_STALE=1",
+    "HW2_DRT_INDEXED_NEIGHBORS=1"
+  ],
+  "selection_scope": "geometric mean of matched worker routing-loop speed ratios",
+  "workers": [
+    "initial",
+    "repair"
+  ],
+  "comparisons": {
+    "fused": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2"
+      ],
+      "worker_ratios": [
+        1.1410075019588275,
+        1.1497954793840028
+      ],
+      "mean_ratio": 1.1453930625315896
+    },
+    "fused_bucket": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2"
+      ],
+      "worker_ratios": [
+        1.4877599169019493,
+        1.4060197279088795
+      ],
+      "mean_ratio": 1.4463124812972528
+    },
+    "fused_bucket_stale": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1"
+      ],
+      "worker_ratios": [
+        1.4991094858590759,
+        1.4085744706766263
+      ],
+      "mean_ratio": 1.4531370721753187
+    },
+    "fused_indexed_bucket_stale": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1"
+      ],
+      "worker_ratios": [
+        1.581232402057839,
+        1.4419526866107542
+      ],
+      "mean_ratio": 1.5099875199163988
+    },
+    "fused_memo": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1"
+      ],
+      "worker_ratios": [
+        1.4567434691258474,
+        1.37721911099677
+      ],
+      "mean_ratio": 1.4164232931930518
+    },
+    "fused_memo_1024": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=5"
+      ],
+      "worker_ratios": [
+        1.4837279186905126,
+        1.396285831858738
+      ],
+      "mean_ratio": 1.4393429998443095
+    },
+    "fused_memo_256": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=4"
+      ],
+      "worker_ratios": [
+        1.4841026395381185,
+        1.4027356035501473
+      ],
+      "mean_ratio": 1.4428456645819294
+    },
+    "fused_memo_indexed": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1"
+      ],
+      "worker_ratios": [
+        1.5244810347846747,
+        1.4105705480329958
+      ],
+      "mean_ratio": 1.4664201474005079
+    },
+    "indexed": {
+      "flags": [
+        "HW2_DRT_INDEXED_NEIGHBORS=1"
+      ],
+      "worker_ratios": [
+        1.0536657340379705,
+        1.0499321818440819
+      ],
+      "mean_ratio": 1.0517973013241821
+    }
+  }
+}

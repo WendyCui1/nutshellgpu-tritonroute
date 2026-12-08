@@ -1,0 +1,206 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -6,7 +6,11 @@
+ #include <atomic>
+ #include <bit>
+ #include <bitset>
++#include <chrono>
+ #include <cmath>
++#include <queue>
++#include <fstream>
++#include <stdexcept>
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -38,6 +42,43 @@
+ const int debugMazeIter = std::numeric_limits<int>::max();
+ 
+ namespace {
++// Capped reverse A* for an independent single-search quality/time probe.
++struct SearchPotential {
++  static constexpr uint64_t done = uint64_t{1} << 63;
++  static constexpr unsigned page_size = 256;
++  using Page = std::array<uint64_t, page_size>;
++  int nx=0, ny=0;
++  std::vector<std::unique_ptr<Page>> pages;
++  std::vector<uint64_t> hx, hy, hz;
++  uint64_t cutoff=0;
++
++  uint64_t guide(int x, int y, int z) const { return hx[x]+hy[y]+hz[z]; }
++  uint64_t& writable(int i) {
++    auto& p=pages[i/page_size];
++    if (!p) {
++      p=std::make_unique<Page>();
++      p->fill(UINT64_MAX);
++    }
++    return (*p)[i%page_size];
++  }
++  uint64_t lower(int x,int y,int z) const {
++    const int i=(z*ny+y)*nx+x;
++    const auto& p=pages[i/page_size];
++    if (p) {
++      const auto value=(*p)[i%page_size];
++      if (value!=UINT64_MAX && (value&done)) return value^done;
++    }
++    const auto h=guide(x,y,z);
++    return cutoff>h ? cutoff-h : 0;
++  }
++  frCost estimate(frMIdx x, frMIdx y, frMIdx z, frCost path, frCost original) const {
++    const auto value=lower(x,y,z);
++    const auto limit=std::numeric_limits<frCost>::max()-path;
++    if (value>limit || original>limit) return original;
++    return std::max(original,static_cast<frCost>(value));
++  }
++};
++thread_local SearchPotential* diagnostic_potential=nullptr;
+ struct EdgeCostMultipliers
+ {
+   void update(const std::array<frCost, 5>& weights)
+@@ -1370,6 +1411,8 @@
+   if (terms) {
+     active_edge_terms = nullptr;
+   }
++  if (diagnostic_potential)
++    nextEstCost=diagnostic_potential->estimate(gridX,gridY,gridZ,nextPathCost,nextEstCost);
+   odb::Point currPt;
+   getPoint(currPt, gridX, gridY);
+   frCoord currDist = odb::Point::manhattanDistance(currPt, centerPt);
+@@ -2527,6 +2570,98 @@
+         trace);
+     expanded = 0;
+     wavefront_.cleanup();
++    static thread_local unsigned probe_call=0;
++    unsigned call=++probe_call;
++    static const unsigned selected=[] {
++      const char* value=std::getenv("HW2_DRT_POTENTIAL_CALL");
++      return value ? static_cast<unsigned>(std::stoul(value)) : 0u;
++    }();
++    SearchPotential field;
++    struct ProbeScope {
++      SearchPotential* saved;
++      ~ProbeScope(){diagnostic_potential=saved;}
++    } scope{diagnostic_potential};
++    diagnostic_potential=nullptr;
++    const bool selected_call=call==selected && !ndr_ && !slack && !dominance_limit
++                             && wrong_way_watermark_multiplier_==1.0f;
++    if (selected_call && std::getenv("HW2_DRT_USE_POTENTIAL")) {
++      auto start=std::chrono::steady_clock::now();
++      field.nx=xDim; field.ny=yDim;
++      const int plane=xDim*yDim;
++      const size_t total=static_cast<size_t>(plane)*zDim;
++      field.pages.resize((total+field.page_size-1)/field.page_size);
++      const size_t budget=std::stoul(std::getenv("HW2_DRT_BOUND_BUDGET"));
++      if (!budget || connComps.empty()) throw std::runtime_error("invalid reverse-search budget or source");
++      frMIdx x0=xDim,y0=yDim,z0=zDim,x1=0,y1=0,z1=0;
++      for (const auto& v:connComps) {
++        x0=std::min(x0,v.x()); x1=std::max(x1,v.x());
++        y0=std::min(y0,v.y()); y1=std::max(y1,v.y());
++        z0=std::min(z0,v.z()); z1=std::max(z1,v.z());
++      }
++      const auto make_axis=[](const auto& coords,int lo,int hi) {
++        std::vector<uint64_t> result;
++        result.reserve(coords.size());
++        for (int64_t v:coords) {
++          result.push_back(std::max({int64_t{0},int64_t(coords[lo])-v,v-int64_t(coords[hi])}));
++        }
++        return result;
++      };
++      field.hx=make_axis(xCoords_,x0,x1);
++      field.hy=make_axis(yCoords_,y0,y1);
++      field.hz=make_axis(zHeights_,z0,z1);
++      using Entry=std::pair<uint64_t,int>;
++      std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> queue;
++      size_t goals=0, settled=0;
++      for(auto it=dsts_.cbegin(); (it=std::find(it,dsts_.cend(),true))!=dsts_.cend(); ++it) {
++        int offset=it-dsts_.cbegin(), z=offset/plane, at=offset%plane;
++        bool horizontal=getZDir(z)==odb::dbTechLayerDir::HORIZONTAL;
++        int x=horizontal ? at%xDim : at/yDim;
++        int y=horizontal ? at/xDim : at%yDim;
++        int i=z*plane+y*xDim+x;
++        field.writable(i)=0;
++        queue.emplace(field.guide(x,y,z),i);
++        ++goals;
++      }
++      while(!queue.empty()) {
++        const auto [f,i]=queue.top(); queue.pop();
++        const frMIdx x=i%xDim,y=i/xDim%yDim,z=i/plane;
++        const auto h=field.guide(x,y,z);
++        auto& current=field.writable(i);
++        if ((current&field.done) || current+h!=f) continue;
++        field.cutoff=f;
++        if (settled==budget) break;
++        const auto cost=current;
++        current=cost|field.done;
++        ++settled;
++        if (isSrc(x,y,z)) break;
++        for (const auto dir:frDirEnumAll) {
++          auto nx=x,ny=y,nz=z;
++          getPrevGrid(nx,ny,nz,dir);
++          if (!isValid(nx,ny,nz) || !hasEdge(nx,ny,nz,dir)) continue;
++          const auto edge=getCosts(nx,ny,nz,dir,getTech()->getLayer(getLayerNum(nz)),
++                                   false,route_with_jumpers);
++          const auto next_h=field.guide(nx,ny,nz);
++          if (h>next_h+edge) throw std::runtime_error("inconsistent reverse heuristic");
++          const uint64_t relaxed=cost+edge;
++          const int j=nz*plane+ny*xDim+nx;
++          auto& old=field.writable(j);
++          if ((old==UINT64_MAX || !(old&field.done)) && relaxed<old) {
++            old=relaxed;
++            queue.emplace(relaxed+next_h,j);
++          }
++        }
++      }
++      const double setup_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
++      uint64_t best=UINT64_MAX;
++      for(const auto& seed:connComps)
++        best=std::min(best,field.lower(seed.x(),seed.y(),seed.z()));
++      std::fprintf(stderr,"HW2_GUIDANCE_FIELD call=%u nodes=%zu best=%llu setup_ms=%.3f budget=%zu settled=%zu goals=%zu\n",
++                   call,total,static_cast<unsigned long long>(best),setup_ms,budget,settled,goals);
++      diagnostic_potential=&field;
++    }
++    const auto routing_start=selected_call ? std::chrono::steady_clock::now()
++                                           : std::chrono::steady_clock::time_point{};
++
+     // init wavefront
+     odb::Point currPt;
+     for (auto& idx : connComps) {
+@@ -2539,6 +2674,9 @@
+       }
+       getPoint(currPt, idx.x(), idx.y());
+       frCoord currDist = odb::Point::manhattanDistance(currPt, centerPt);
++      auto seed_estimate=getEstCost(idx,dstMazeIdx1,dstMazeIdx2,frDirEnum::UNKNOWN);
++      if (diagnostic_potential)
++        seed_estimate=field.estimate(idx.x(),idx.y(),idx.z(),0,seed_estimate);
+       FlexWavefrontGrid currGrid(
+           idx.x(),
+           idx.y(),
+@@ -2549,7 +2687,7 @@
+           std::numeric_limits<frCoord>::max(),
+           currDist,
+           0,
+-          getEstCost(idx, dstMazeIdx1, dstMazeIdx2, frDirEnum::UNKNOWN));
++          seed_estimate);
+       if (ndr_ && router_cfg_->AUTO_TAPER_NDR_NETS) {
+         auto it = mazeIdx2TaperBox.find(idx);
+         if (it != mazeIdx2TaperBox.end()) {
+@@ -2610,6 +2748,20 @@
+                   << " g " << currGrid.getPathCost() << "\n";
+       }
+       if (isDst(currGrid.x(), currGrid.y(), currGrid.z())) {
++        if(selected_call) std::fprintf(stderr,
++            "HW2_GUIDANCE_SEARCH call=%u guided=%d expanded=%llu path_cost=%u maze_ms=%.3f\n",
++            call,diagnostic_potential!=nullptr,expanded,currGrid.getPathCost(),
++            std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-routing_start).count());
++      if (const char* file=std::getenv("HW2_DRT_BOUND_DUMP"); file && selected_call && diagnostic_potential) {
++        std::ofstream stream(file,std::ios::binary);
++        stream.exceptions(std::ios::failbit|std::ios::badbit);
++        std::vector<uint64_t> row(xDim);
++        for(int z=0;z<zDim;++z) for(int y=0;y<yDim;++y) {
++          for(int x=0;x<xDim;++x) row[x]=field.lower(x,y,z);
++          stream.write(reinterpret_cast<const char*>(row.data()),xDim*sizeof(uint64_t));
++        }
++        stream.close();
++      }
+         traceBackPath(currGrid, path, connComps, ccMazeIdx1, ccMazeIdx2);
+         if (trace) {
+           emitMazePath(path, true, expanded);

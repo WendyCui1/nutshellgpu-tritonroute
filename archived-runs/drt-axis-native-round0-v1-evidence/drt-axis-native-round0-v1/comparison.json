@@ -1,0 +1,14 @@
+{
+  "scope": "first iteration after pin access",
+  "reference": {
+    "elapsed_s": 353.760194,
+    "drv": 47083
+  },
+  "candidate": {
+    "elapsed_s": 349.567965,
+    "drv": 47083
+  },
+  "speedup": 1.0119926006377615,
+  "identical_def": true,
+  "identical_drc": true
+}

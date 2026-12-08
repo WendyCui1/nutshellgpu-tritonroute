@@ -1,0 +1,16 @@
+# stage, elapsed_s, pct_of_total, peak_rss_MB   (sorted by elapsed desc)
+detail_route        3200.88 s   94.4%   2921.2 MB
+synth                100.60 s    3.0%   1772.5 MB
+global_route          15.10 s    0.4%    909.4 MB
+cts                   15.10 s    0.4%    787.9 MB
+sta                   10.07 s    0.3%    788.3 MB
+rcx                   10.07 s    0.3%    790.8 MB
+placement             10.07 s    0.3%      6.5 MB
+write_def              5.04 s    0.1%      6.5 MB
+mmod_dump              5.04 s    0.1%      6.5 MB
+lyt_tech               5.04 s    0.1%     11.0 MB
+gds_stream             5.04 s    0.1%      2.2 MB
+floorplan              5.04 s    0.1%      6.5 MB
+annotate               5.04 s    0.1%     16.5 MB
+----------------------------------------------------------------
+TOTAL               3392.13 s

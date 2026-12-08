@@ -1,0 +1,153 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -2,6 +2,7 @@
+ // Copyright (c) 2019-2025, The OpenROAD Authors
+ 
+ #include <algorithm>
++#include <array>
+ #include <atomic>
+ #include <bit>
+ #include <bitset>
+@@ -36,6 +37,67 @@
+ const int debugMazeIter = std::numeric_limits<int>::max();
+ 
+ namespace {
++struct EdgeCostMultipliers
++{
++  void update(const std::array<frCost, 5>& weights)
++  {
++    multipliers[0] = 1;
++    for (unsigned mask = 1; mask < multipliers.size(); ++mask) {
++      multipliers[mask] = multipliers[mask & (mask - 1)]
++                         + weights[std::countr_zero(mask)];
++    }
++  }
++
++  frCost cost(frCost length, bool grid, bool drc, bool marker, bool shape,
++              bool in_guide, frCost blockage) const
++  {
++    const unsigned mask = static_cast<unsigned>(grid)
++                          | (static_cast<unsigned>(drc) << 1)
++                          | (static_cast<unsigned>(marker) << 2)
++                          | (static_cast<unsigned>(shape) << 3)
++                          | (static_cast<unsigned>(!in_guide) << 4);
++    // frCost operations take place modulo the same unsigned word size.
++    return length * multipliers[mask] + blockage;
++  }
++
++ private:
++  std::array<frCost, 32> multipliers{};
++};
++
++unsigned edgeCostTableMode()
++{
++  static const unsigned mode = [] {
++    const char* value = std::getenv("HW2_DRT_EDGE_COST_TABLE");
++    if (value && (value[0] == '1' || value[0] == '2') && value[1] == '\0') {
++      return static_cast<unsigned>(value[0] - '0');
++    }
++    return 0u;
++  }();
++  return mode;
++}
++
++thread_local const EdgeCostMultipliers* active_edge_cost_table = nullptr;
++
++class ScopedEdgeCostTable
++{
++ public:
++  ScopedEdgeCostTable(unsigned mode, const std::array<frCost, 5>& weights)
++      : previous_(active_edge_cost_table)
++  {
++    active_edge_cost_table = nullptr;
++    if (mode != 0) {
++      table_.emplace().update(weights);
++      active_edge_cost_table = &*table_;
++    }
++  }
++
++  ~ScopedEdgeCostTable() { active_edge_cost_table = previous_; }
++
++ private:
++  const EdgeCostMultipliers* previous_;
++  std::optional<EdgeCostMultipliers> table_;
++};
++
+ struct TargetDistances
+ {
+   frCoord x, y, z;
+@@ -1740,8 +1802,8 @@
+                                     : getEdgeLength(gridX, gridY, gridZ, dir);
+   // bending cost
+   auto currDir = currGrid.getLastDir();
+-  auto lNum = getLayerNum(currGrid.z());
+-  auto layer = getTech()->getLayer(lNum);
++  auto* layer = (!kWatermark && edge_view && active_edge_cost_table)
++                    ? nullptr : getTech()->getLayer(getLayerNum(currGrid.z()));
+ 
+   if (currDir != dir && currDir != frDirEnum::UNKNOWN) {
+     // original
+@@ -1991,16 +2053,41 @@
+   frUInt4 jumper_cost = route_with_jumpers ? 10 : 1;
+ 
+   if constexpr (!kWatermark) {
+-    // temporarily disable guideCost
+-    return (edge_view ? edge_view->length : getEdgeLength(gridX, gridY, gridZ, dir))
++    const frCost block_penalty = blockCost
++                                    ? router_cfg_->BLOCKCOST
++                                          * (layer ? layer : getTech()->getLayer(
++                                                               getLayerNum(gridZ)))->getMinWidth()
++                                          * 20
++                                    : 0;
++    frCost table_value = 0;
++    const bool use_table = edge_view && active_edge_cost_table;
++    if (use_table) {
++      table_value = active_edge_cost_table->cost(edgeLength, gridCost || apCost,
++                                                 drcCost, markerCost, shapeCost,
++                                                 guideCost, block_penalty);
++      if (edgeCostTableMode() == 1) {
++        return table_value;
++      }
++    }
++    const frCost reference = edgeLength
+            + (gridCost || apCost ? router_cfg_->GRIDCOST * edgeLength : 0)
+            + (drcCost ? ggDRCCost_ * edgeLength : 0)
+            + (markerCost ? ggMarkerCost_ * edgeLength : 0)
+            + (shapeCost ? ggFixedShapeCost_ * edgeLength : 0)
+-           + (blockCost ? router_cfg_->BLOCKCOST * layer->getMinWidth() * 20
+-                        : 0)
+-           + (!guideCost ? (router_cfg_->GUIDECOST * jumper_cost) * edgeLength
+-                         : 0);
++           + block_penalty
++           + (!guideCost ? (router_cfg_->GUIDECOST * jumper_cost) * edgeLength : 0);
++    if (use_table) {
++      if (table_value != reference) {
++        std::fprintf(stderr, "Edge cost table mismatch: %u != %u\n", table_value, reference);
++        std::abort();
++      }
++      thread_local bool reported = false;
++      if (!reported) {
++        std::fputs("HW2_DRT_EDGE_COST_TABLE active=1 verified=1\n", stderr);
++        reported = true;
++      }
++    }
++    return reference;
+   } else {
+     // Routing watermark: the net being routed pays an inflated grid cost for
+     // every edge that runs against its layer's preferred direction, which is
+@@ -2266,6 +2353,15 @@
+       }
+     }
+     const ScopedTargetGeometry target_scope(enable_target ? &target : nullptr);
++    const auto edge_cost_mode = !ndr_ && !debug_ && !graphics_
++                                  && drWorker_->getDRIter() < debugMazeIter
++                                  && wrong_way_watermark_multiplier_ == 1.0f
++                              ? edgeCostTableMode()
++                              : 0;
++    const ScopedEdgeCostTable edge_cost_scope(
++        edge_cost_mode,
++        {router_cfg_->GRIDCOST, ggDRCCost_, ggMarkerCost_, ggFixedShapeCost_,
++         router_cfg_->GUIDECOST * (route_with_jumpers ? 10u : 1u)});
+     const OptionalDominance dominance(dominance_limit, trace);
+     // Without NDR or graphics the queue comparison fully identifies an
+     // expansion. Predecessor writes remain in their original location before

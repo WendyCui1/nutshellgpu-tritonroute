@@ -1,0 +1,33 @@
+--- a/flow/run_all.sh
++++ b/flow/run_all.sh
+@@ -73,27 +73,12 @@
+     fi
+     echo "=============================================================="
+     echo "[run] $tag  -> $log"
+-    local start end sec pid maxrss v
+-    start=$(date +%s.%N)
+-    "$@" >"$log" 2>&1 &
+-    pid=$!
+-    maxrss=0
+-    while kill -0 "$pid" 2>/dev/null; do
+-        v=$(awk '/VmHWM/{print $2}' /proc/$pid/status 2>/dev/null || echo 0)
+-        [ "${v:-0}" -gt "$maxrss" ] && maxrss=$v
+-        sleep 5
+-    done
+-    if ! wait "$pid"; then
+-        echo "ERROR: 阶段 $tag 失败，末尾日志："
++    if ! python3 "$FLOW_DIR/util/time_command.py" "$kv" "$log" -- "$@"; then
++        echo "ERROR: stage $tag failed; see $log"
+         tail -n 40 "$log"
+-        echo "修正后直接重跑本脚本即可从断点续跑（RESUME=1 默认开启）"
+         exit 1
+     fi
+-    end=$(date +%s.%N)
+-    sec=$(awk -v a="$start" -v b="$end" 'BEGIN{printf "%.2f", b-a}')
+-    echo "elapsed_s=$sec" >"$kv"
+-    echo "rss_kb=$maxrss" >>"$kv"
+-    echo "[ok ] $tag  ${sec}s  peak ${maxrss} kB"
++    echo "[ok ] $tag  $(cat "$kv" | tr '\n' ' ')"
+ }
+ 
+ skip_done() {  # skip_done <产物> ；存在且 RESUME=1 则跳过；ONLY 模式强制重跑目标阶段

@@ -1,0 +1,99 @@
+--- a/src/drt/src/gc/FlexGC_init.cpp
++++ b/src/drt/src/gc/FlexGC_init.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: BSD-3-Clause
+ // Copyright (c) 2019-2025, The OpenROAD Authors
+ 
++#include <algorithm>
+ #include <cstdlib>
+ #include <iostream>
+ #include <map>
+@@ -746,9 +747,29 @@
+   }
+   return false;
+ }
++
++std::vector<odb::Point> collectFixedCorners(
++    const gtl::polygon_90_set_data<frCoord>& poly_set)
++{
++  std::vector<gtl::polygon_90_with_holes_data<frCoord>> polygons;
++  poly_set.get(polygons);
++  std::vector<odb::Point> corners;
++  for (const auto& polygon : polygons) {
++    for (const auto& point : polygon) {
++      corners.emplace_back(point.x(), point.y());
++    }
++    for (auto hole = polygon.begin_holes(); hole != polygon.end_holes(); ++hole) {
++      for (const auto& point : *hole) {
++        corners.emplace_back(point.x(), point.y());
++      }
++    }
++  }
++  std::sort(corners.begin(), corners.end());
++  return corners;
++}
+ }  // namespace
+-void FlexGCWorker::Impl::initNet_pins_polygonCorners_helper(gcNet* net,
+-                                                            gcPin* pin)
++void FlexGCWorker::Impl::initNet_pins_polygonCorners_helper(
++    gcNet* net, gcPin* pin, const std::vector<odb::Point>* fixed_corners)
+ {
+   for (auto& edges : pin->getPolygonEdges()) {
+     std::vector<std::unique_ptr<gcCorner>> tmpCorners;
+@@ -822,9 +843,13 @@
+         }
+ 
+       } else {
+-        currCorner->setFixed(isPolygonCorner(currCorner->x(),
+-                                             currCorner->y(),
+-                                             net->getPolygons(true)[layerNum]));
++        const bool fixed = fixed_corners
++                               ? std::binary_search(fixed_corners->begin(),
++                                                    fixed_corners->end(),
++                                                    odb::Point(currCorner->x(), currCorner->y()))
++                               : isPolygonCorner(currCorner->x(), currCorner->y(),
++                                                 net->getPolygons(true)[layerNum]);
++        currCorner->setFixed(fixed);
+       }
+       // currCorner->setFixed(prevEdge->isFixed() && nextEdge->isFixed());
+ 
+@@ -846,10 +871,23 @@
+ 
+ void FlexGCWorker::Impl::initNet_pins_polygonCorners(gcNet* net)
+ {
+-  int numLayers = getTech()->getLayers().size();
+-  for (int i = 0; i < numLayers; i++) {
+-    for (auto& pin : net->getPins(i)) {
+-      initNet_pins_polygonCorners_helper(net, pin.get());
++  static const bool index_fixed_corners = [] {
++    const char* value = std::getenv("HW2_DRT_FIXED_CORNER_INDEX");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  const int num_layers = getTech()->getLayers().size();
++  for (int layer = 0; layer < num_layers; ++layer) {
++    const auto& pins = net->getPins(layer);
++    if (pins.empty()) {
++      continue;
++    }
++    const bool use_index = index_fixed_corners
++                           && getTech()->getLayer(layer)->getType() != odb::dbTechLayerType::CUT;
++    const auto fixed_corners = use_index
++                                   ? collectFixedCorners(net->getPolygons(true)[layer])
++                                   : std::vector<odb::Point>{};
++    for (const auto& pin : pins) {
++      initNet_pins_polygonCorners_helper(net, pin.get(), use_index ? &fixed_corners : nullptr);
+     }
+   }
+ }
+--- a/src/drt/src/gc/FlexGC_impl.h
++++ b/src/drt/src/gc/FlexGC_impl.h
+@@ -200,7 +200,8 @@
+       const std::vector<std::set<std::pair<odb::Point, odb::Point>>>&
+           fixedPolygonEdges);
+   void initNet_pins_polygonCorners(gcNet* net);
+-  void initNet_pins_polygonCorners_helper(gcNet* net, gcPin* pin);
++  void initNet_pins_polygonCorners_helper(
++      gcNet* net, gcPin* pin, const std::vector<odb::Point>* fixed_corners);
+   void initNet_pins_maxRectangles(gcNet* net);
+   void initNet_pins_maxRectangles_getFixedMaxRectangles(
+       gcNet* net,

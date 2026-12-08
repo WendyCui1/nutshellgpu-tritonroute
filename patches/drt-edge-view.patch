@@ -1,0 +1,289 @@
+--- a/src/drt/src/dr/FlexGridGraph.h
++++ b/src/drt/src/dr/FlexGridGraph.h
+@@ -44,6 +44,14 @@
+ class AbstractDRGraphics;
+ class FlexGridGraph
+ {
++  struct EdgeView
++  {
++    FlexMazeIdx destination;
++    frMIdx source_index;
++    frMIdx dest_index;
++    frCoord length;
++  };
++
+  public:
+   // constructors
+   FlexGridGraph(frTechObject* techIn,
+@@ -1011,7 +1019,8 @@
+   template <bool kWatermark>
+   frCost getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
+                              const frDirEnum& dir,
+-                             bool route_with_jumpers) const;
++                             bool route_with_jumpers,
++                             const EdgeView* edge_view = nullptr) const;
+   template <bool kWatermark>
+   frCost getCostsImpl(frMIdx gridX,
+                       frMIdx gridY,
+@@ -1019,7 +1028,8 @@
+                       frDirEnum dir,
+                       frLayer* layer,
+                       bool considerNDR,
+-                      bool route_with_jumpers) const;
++                      bool route_with_jumpers,
++                      const EdgeView* edge_view = nullptr) const;
+ 
+   frNonDefaultRule* getNDR() const { return ndr_; }
+   const frBox3D* getDstTaperBox() const { return dstTaperBox_; }
+@@ -1396,10 +1406,12 @@
+   frCost getEstCost(const FlexMazeIdx& src,
+                     const FlexMazeIdx& dstMazeIdx1,
+                     const FlexMazeIdx& dstMazeIdx2,
+-                    const frDirEnum& dir) const;
++                    const frDirEnum& dir,
++                    const EdgeView* edge_view = nullptr) const;
+   frCost getNextPathCost(const FlexWavefrontGrid& currGrid,
+                          const frDirEnum& dir,
+-                         bool route_with_jumpers) const;
++                         bool route_with_jumpers,
++                         const EdgeView* edge_view = nullptr) const;
+   frDirEnum getLastDir(const std::bitset<WAVEFRONTBITSIZE>& buffer) const;
+   void traceBackPath(const FlexWavefrontGrid& currGrid,
+                      std::vector<FlexMazeIdx>& path,
+@@ -1425,7 +1437,8 @@
+               const FlexMazeIdx& dstMazeIdx2,
+               const odb::Point& centerPt,
+               bool route_with_jumpers,
+-              ParentTraceback* parent_trace = nullptr);
++              ParentTraceback* parent_trace = nullptr,
++              const EdgeView* edge_view = nullptr);
+   bool hasAlignedUpDefTrack(
+       frLayerNum layerNum,
+       const std::map<frLayerNum, frTrackPattern*>& xSubMap,
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -712,7 +712,8 @@
+                            const FlexMazeIdx& dstMazeIdx2,
+                            const odb::Point& centerPt,
+                            bool route_with_jumpers,
+-                           ParentTraceback* parent_trace)
++                           ParentTraceback* parent_trace,
++                           const EdgeView* edge_view)
+ {
+   frCost nextEstCost, nextPathCost;
+   int gridX = currGrid.x();
+@@ -741,8 +742,18 @@
+     }
+   }
+ 
+-  getNextGrid(gridX, gridY, gridZ, dir);
+-
++  if (edge_view) {
++    gridX = edge_view->destination.x();
++    gridY = edge_view->destination.y();
++    gridZ = edge_view->destination.z();
++  } else {
++    getNextGrid(gridX, gridY, gridZ, dir);
++  }
++
++  const auto step_length = [&] {
++    return edge_view ? edge_view->length
++                     : getEdgeLength(currGrid.x(), currGrid.y(), currGrid.z(), dir);
++  };
+   FlexMazeIdx nextIdx(gridX, gridY, gridZ);
+   // get cost
+   EdgeMemoEntry* terms = active_edge_memo
+@@ -753,7 +764,7 @@
+     nextEstCost = terms->estimate;
+   } else {
+     nextEstCost = getEstCost({currGrid.x(), currGrid.y(), currGrid.z()},
+-                             dstMazeIdx1, dstMazeIdx2, dir);
++                             dstMazeIdx1, dstMazeIdx2, dir, edge_view);
+     if (terms) {
+       terms->estimate = nextEstCost;
+     }
+@@ -763,7 +774,7 @@
+   if (terms) {
+     active_edge_terms = terms;
+   }
+-  nextPathCost = getNextPathCost(currGrid, dir, route_with_jumpers);
++  nextPathCost = getNextPathCost(currGrid, dir, route_with_jumpers, edge_view);
+   if (terms) {
+     active_edge_terms = nullptr;
+   }
+@@ -788,10 +799,10 @@
+         && currVLengthY != std::numeric_limits<frCoord>::max()) {
+       if (dir == frDirEnum::W || dir == frDirEnum::E) {
+         nextVLengthX
+-            += getEdgeLength(currGrid.x(), currGrid.y(), currGrid.z(), dir);
++            += step_length();
+       } else {
+         nextVLengthY
+-            += getEdgeLength(currGrid.x(), currGrid.y(), currGrid.z(), dir);
++            += step_length();
+       }
+     }
+   }
+@@ -801,12 +812,12 @@
+   auto nextTLength = currTLength;
+   // if there was a turn, then add tlength
+   if (currTLength != std::numeric_limits<frCoord>::max()) {
+-    nextTLength += getEdgeLength(currGrid.x(), currGrid.y(), currGrid.z(), dir);
++    nextTLength += step_length();
+   }
+   // if current is a turn, then reset tlength
+   if (currGrid.getLastDir() != frDirEnum::UNKNOWN
+       && currGrid.getLastDir() != dir) {
+-    nextTLength = getEdgeLength(currGrid.x(), currGrid.y(), currGrid.z(), dir);
++    nextTLength = step_length();
+   }
+   // if current is a via, then reset tlength
+   if (dir == frDirEnum::U || dir == frDirEnum::D) {
+@@ -946,6 +957,10 @@
+         shared = &parent_trace;
+       }
+     }
++    static const bool reuse_edge = [] {
++      const char* mode = std::getenv("HW2_DRT_REUSE_EDGE_VIEW");
++      return mode && mode[0] == '1' && mode[1] == '\0';
++    }();
+     const auto source = getIdx(x, y, z);
+     const auto immediate_reversal = static_cast<frDirEnum>(
+         OPPOSITEDIR - static_cast<int>(currGrid.getLastDir()));
+@@ -975,8 +990,15 @@
+                 ? (prevDirs_[bits] || prevDirs_[bits + 1] || prevDirs_[bits + 2])
+                 : prev_dir_bytes_[dest] != 0;
+       if (!has_predecessor) {
+-        expand(currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt,
+-               route_with_jumpers, shared);
++        if (reuse_edge) {
++          const EdgeView view{{next_x, next_y, next_z}, source, dest,
++                              getEdgeLength(x, y, z, dir)};
++          expand(currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt,
++                 route_with_jumpers, shared, &view);
++        } else {
++          expand(currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt,
++                 route_with_jumpers, shared);
++        }
+       }
+     }
+     return;
+@@ -996,13 +1018,21 @@
+ frCost FlexGridGraph::getEstCost(const FlexMazeIdx& src,
+                                  const FlexMazeIdx& dstMazeIdx1,
+                                  const FlexMazeIdx& dstMazeIdx2,
+-                                 const frDirEnum& dir) const
++                                 const frDirEnum& dir,
++                                 const EdgeView* edge_view) const
+ {
+   int gridX = src.x();
+   int gridY = src.y();
+   int gridZ = src.z();
+-  auto edgeLength = getEdgeLength(gridX, gridY, gridZ, dir);
+-  getNextGrid(gridX, gridY, gridZ, dir);
++  const auto edgeLength = edge_view ? edge_view->length
++                                    : getEdgeLength(gridX, gridY, gridZ, dir);
++  if (edge_view) {
++    gridX = edge_view->destination.x();
++    gridY = edge_view->destination.y();
++    gridZ = edge_view->destination.z();
++  } else {
++    getNextGrid(gridX, gridY, gridZ, dir);
++  }
+   // bend cost
+   int bendCnt = 0;
+   int forbiddenPenalty = 0;
+@@ -1157,19 +1187,21 @@
+ 
+ frCost FlexGridGraph::getNextPathCost(const FlexWavefrontGrid& currGrid,
+                                       const frDirEnum& dir,
+-                                      bool route_with_jumpers) const
++                                      bool route_with_jumpers,
++                                      const EdgeView* edge_view) const
+ {
+   // One test per expansion decides which arithmetic the whole step uses.
+   if (wrong_way_watermark_multiplier_ != 1.0f) {
+-    return getNextPathCostImpl<true>(currGrid, dir, route_with_jumpers);
+-  }
+-  return getNextPathCostImpl<false>(currGrid, dir, route_with_jumpers);
++    return getNextPathCostImpl<true>(currGrid, dir, route_with_jumpers, edge_view);
++  }
++  return getNextPathCostImpl<false>(currGrid, dir, route_with_jumpers, edge_view);
+ }
+ 
+ template <bool kWatermark>
+ frCost FlexGridGraph::getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
+                                           const frDirEnum& dir,
+-                                          bool route_with_jumpers) const
++                                          bool route_with_jumpers,
++                                          const EdgeView* edge_view) const
+ {
+   // The ordinary path keeps the router's 32-bit unsigned arithmetic exactly;
+   // the watermark path widens so a saturated edge cannot wrap the total.
+@@ -1178,7 +1210,8 @@
+   frMIdx gridY = currGrid.y();
+   frMIdx gridZ = currGrid.z();
+   Cost nextPathCost = currGrid.getPathCost();
+-  frCoord edgeLength = getEdgeLength(gridX, gridY, gridZ, dir);
++  const auto edgeLength = edge_view ? edge_view->length
++                                    : getEdgeLength(gridX, gridY, gridZ, dir);
+   // bending cost
+   auto currDir = currGrid.getLastDir();
+   auto lNum = getLayerNum(currGrid.z());
+@@ -1327,7 +1360,7 @@
+     nextPathCost += active_edge_terms->base_cost;
+   } else {
+     const auto base = getCostsImpl<kWatermark>(gridX, gridY, gridZ, dir, layer,
+-                                               useNDRCosts(currGrid), route_with_jumpers);
++                                               useNDRCosts(currGrid), route_with_jumpers, edge_view);
+     if (active_edge_terms) {
+       active_edge_terms->base_cost = base;
+       active_edge_terms->ready = true;
+@@ -1366,7 +1399,8 @@
+                                    frDirEnum dir,
+                                    frLayer* layer,
+                                    bool considerNDR,
+-                                   bool route_with_jumpers) const
++                                   bool route_with_jumpers,
++                                   const EdgeView* edge_view) const
+ {
+   bool gridCost, apCost, drcCost, markerCost, shapeCost, blockCost, guideCost;
+   static const bool group_edge_loads = [] {
+@@ -1377,12 +1411,16 @@
+     // E/N/U store edge flags at the source. W/S/D use the opposite edge
+     // stored at the destination. A guide lookup always uses the destination.
+     frMIdx next_x = gridX, next_y = gridY, next_z = gridZ;
+-    getNextGrid(next_x, next_y, next_z, dir);
+-    const auto next_idx = getIdx(next_x, next_y, next_z);
++    if (!edge_view) {
++      getNextGrid(next_x, next_y, next_z, dir);
++    }
++    const auto next_idx = edge_view ? edge_view->dest_index : getIdx(next_x, next_y, next_z);
+     const Node& dst = nodes_[next_idx];
+     const bool positive
+         = dir == frDirEnum::E || dir == frDirEnum::N || dir == frDirEnum::U;
+-    const Node& edge = positive ? nodes_[getIdx(gridX, gridY, gridZ)] : dst;
++    const Node& edge = positive
++        ? nodes_[edge_view ? edge_view->source_index : getIdx(gridX, gridY, gridZ)]
++        : dst;
+     guideCost = guides_[next_idx];
+     if (dir == frDirEnum::E || dir == frDirEnum::W) {
+       gridCost = edge.hasGridCostEast;
+@@ -1420,14 +1458,15 @@
+     blockCost = isBlocked(gridX, gridY, gridZ, dir);
+     guideCost = hasGuide(gridX, gridY, gridZ, dir);
+   }
+-  frCoord edgeLength = getEdgeLength(gridX, gridY, gridZ, dir);
++  const auto edgeLength = edge_view ? edge_view->length
++                                    : getEdgeLength(gridX, gridY, gridZ, dir);
+ 
+   // increase cost when a net has jumper
+   frUInt4 jumper_cost = route_with_jumpers ? 10 : 1;
+ 
+   if constexpr (!kWatermark) {
+     // temporarily disable guideCost
+-    return getEdgeLength(gridX, gridY, gridZ, dir)
++    return (edge_view ? edge_view->length : getEdgeLength(gridX, gridY, gridZ, dir))
+            + (gridCost || apCost ? router_cfg_->GRIDCOST * edgeLength : 0)
+            + (drcCost ? ggDRCCost_ * edgeLength : 0)
+            + (markerCost ? ggMarkerCost_ * edgeLength : 0)

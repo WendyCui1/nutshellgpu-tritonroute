@@ -1,0 +1,140 @@
+{
+  "selected": "fused_direct_expansion",
+  "flags": [
+    "HW2_DRT_GROUP_EDGE_LOADS=1",
+    "HW2_DRT_FIXED_CORNER_INDEX=1",
+    "HW2_DRT_PREDECESSOR_STORAGE=2",
+    "HW2_DRT_WAVEFRONT_MEMO=1",
+    "HW2_DRT_BUCKET_QUEUE=2",
+    "HW2_DRT_BUCKET_STALE=1",
+    "HW2_DRT_INDEXED_NEIGHBORS=1",
+    "HW2_DRT_INTEGER_TRACEBACK=1",
+    "HW2_DRT_COMPACT_WAVEFRONT=1",
+    "HW2_DRT_SHARED_PARENT_COMMIT=1",
+    "HW2_DRT_REUSE_EDGE_VIEW=1",
+    "HW2_DRT_DIRECT_FRONTIER=1"
+  ],
+  "selection_scope": "geometric mean of matched worker routing-loop speed ratios",
+  "workers": [
+    "initial",
+    "repair"
+  ],
+  "comparisons": {
+    "fused_direct_expansion": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1",
+        "HW2_DRT_SHARED_PARENT_COMMIT=1",
+        "HW2_DRT_REUSE_EDGE_VIEW=1",
+        "HW2_DRT_DIRECT_FRONTIER=1"
+      ],
+      "worker_ratios": [
+        2.1969910640589845,
+        1.9702272748578433
+      ],
+      "mean_ratio": 2.0805219818660814
+    },
+    "fused_direct_frontier": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1",
+        "HW2_DRT_DIRECT_FRONTIER=1"
+      ],
+      "worker_ratios": [
+        2.026038250001898,
+        1.8271058640970408
+      ],
+      "mean_ratio": 1.924002694245352
+    },
+    "fused_edge_view": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1",
+        "HW2_DRT_REUSE_EDGE_VIEW=1"
+      ],
+      "worker_ratios": [
+        2.1702663133153295,
+        1.9506473891402247
+      ],
+      "mean_ratio": 2.057528691855238
+    },
+    "fused_parent_commit": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1",
+        "HW2_DRT_SHARED_PARENT_COMMIT=1"
+      ],
+      "worker_ratios": [
+        2.0331390655523296,
+        1.8521126877456784
+      ],
+      "mean_ratio": 1.9405160806499033
+    },
+    "fused_release": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1"
+      ],
+      "worker_ratios": [
+        2.0121441397150948,
+        1.829033076465566
+      ],
+      "mean_ratio": 1.918405115233813
+    },
+    "fused_shared_expansion": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1",
+        "HW2_DRT_SHARED_PARENT_COMMIT=1",
+        "HW2_DRT_REUSE_EDGE_VIEW=1"
+      ],
+      "worker_ratios": [
+        2.195294015790484,
+        1.9704137397375365
+      ],
+      "mean_ratio": 2.0798166966050546
+    }
+  }
+}

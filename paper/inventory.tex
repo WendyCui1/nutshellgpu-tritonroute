@@ -1,0 +1,25 @@
+\begin{table*}[tbp]
+\caption{All 17 active router switches. Names omit the common \texttt{HW2\_DRT\_} prefix. The middle column identifies the repeated work targeted by each switch. Several switches were measured together.}
+\label{tab:inventory}\centering
+\begin{tabular}{@{}p{1.99in}p{1.62in}p{3.0in}@{}}
+\toprule Switch and value & Repeated cost & Implementation\\
+\midrule
+\texttt{GROUP\_EDGE\_LOADS=1} & Addressing one edge repeatedly & Group grid, blockage, pin-access and shape cost reads.\\
+\texttt{FIXED\_CORNER\_INDEX=1} & Rescanning fixed polygons & Sort outer and hole corners once for membership queries.\\
+\texttt{PREDECESSOR\_STORAGE=2} & Clearing whole predecessor arrays & Store directions in bytes and reset only written positions.\\
+\texttt{WAVEFRONT\_MEMO=1} & Admitting equivalent states & Use 4,096 slots and verify exact state equality on a hit.\\
+\texttt{BUCKET\_QUEUE=2} & Heap maintenance across costs & Stage future states in coarse buckets of width 4,096.\\
+\texttt{BUCKET\_STALE=1} & Activating dead work & Filter closed states when refilling the active queue.\\
+\texttt{INDEXED\_NEIGHBORS=1} & Rebuilding grid indices & Pass source and neighbor indices through expansion.\\
+\texttt{INTEGER\_TRACEBACK=1} & Decoding recent directions & Shift packed history and reuse it for predecessor commit.\\
+\texttt{COMPACT\_WAVEFRONT=1} & Moving 64-byte records & Store required costs and tie fields in a 32-byte record.\\
+\texttt{SHARED\_PARENT\_COMMIT=1} & Siblings repeating a write & Share the commit location and commit on the first eligible child.\\
+\texttt{REUSE\_EDGE\_VIEW=1} & Recomputing edge geometry & Carry coordinates, indices and edge length into the cost calculation.\\
+\texttt{DIRECT\_FRONTIER=1} & Pushing then popping the best & Bypass the heap only if the original ordering permits.\\
+\texttt{COMPACT\_MEMO=1} & Large equality-test records & Compare packed state fields on a memo hit.\\
+\texttt{PLANAR\_STRIDES=1} & Reindexing planar moves & Add planar strides and use layer-specific indices for vias.\\
+\texttt{TARGET\_GEOMETRY=1} & Re-evaluating a fixed target & Cache target bounds, layer directions and rule conditions.\\
+\texttt{COMPACT\_CHILD=1} & Packing a temporary child & Construct the 32-byte child directly for memo and queue use.\\
+\texttt{EXACT\_COST\_PAGE=1} & Searching within an active bucket & Use two bitmap levels to find an exact cost, then apply tie order.\\
+\bottomrule\end{tabular}
+\end{table*}

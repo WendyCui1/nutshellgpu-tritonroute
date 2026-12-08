@@ -1,0 +1,13 @@
+diff --git a/flow/collect_metrics.sh b/flow/collect_metrics.sh
+index 5c24ed18..fa74e130 100644
+--- a/flow/collect_metrics.sh
++++ b/flow/collect_metrics.sh
+@@ -14,7 +14,7 @@ FLOW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ # shellcheck source=/dev/null
+ source "$FLOW_DIR/env.config"
+ 
+-B="$BASELINE_DIR"
++B="${BASELINE_DIR_EXT:-$BASELINE_DIR}"
+ LOG="$B/logs"; RPT="$B/rpt"; MET="$B/metrics"
+ CSV="$B/baseline_result.csv"
+ 

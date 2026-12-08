@@ -1,0 +1,235 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -25,6 +25,7 @@
+ #include "dr/FlexGridGraph.h"
+ #include "dr/FlexMazeTypes.h"
+ #include "dr/FlexWavefront.h"
++#include "dr/FlatVectorBuckets.h"
+ #include "dr/WatermarkCost.h"
+ #include "drt-global.h"
+ #include "frBaseTypes.h"
+@@ -580,6 +581,15 @@
+   return enabled;
+ }
+ 
++bool useFlatPendingBuckets()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_FLAT_BUCKETS");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return enabled;
++}
++
+ bool useExactCostPage()
+ {
+   static const bool enabled = [] {
+@@ -715,7 +725,8 @@
+ {
+  public:
+   explicit BufferedWavefront(unsigned shift)
+-      : shift_(shift), direct_frontier_(useDirectFrontier())
++      : shift_(shift), direct_frontier_(useDirectFrontier()),
++        pending_(useFlatPendingBuckets())
+   {
+     if constexpr (std::is_same_v<State, CompactWavefrontState>) {
+       if (shift_ == 12 && useExactCostPage()) {
+@@ -763,7 +774,7 @@
+   {
+     const auto bucket = state.getCost() >> shift_;
+     if (bucket > active_bucket_) {
+-      pending_[bucket].emplace_back(state);
++      pending_.push(bucket, state);
+       if (trace_) {
+         ++buffered_;
+       }
+@@ -798,14 +809,13 @@
+       direct_.reset();
+     }
+     while (emptyActive() && !pending_.empty()) {
+-      auto batch = pending_.begin();
+       // Each buffered bucket has strictly greater cost than all lower buckets.
+-      if (direct_ && (direct_->getCost() >> shift_) < batch->first) {
++      const auto next_bucket = pending_.firstKey();
++      if (direct_ && (direct_->getCost() >> shift_) < next_bucket) {
+         break;
+       }
+-      active_bucket_ = batch->first;
+-      heap_.swap(batch->second);
+-      pending_.erase(batch);
++      active_bucket_ = next_bucket;
++      pending_.takeFirstInto(heap_);
+       if (filter_closed) {
+         // A committed predecessor is never made unknown within an attempt.
+         // Search would discard these states after the pop anyway.
+@@ -884,7 +894,7 @@
+   frCost active_bucket_ = 0;
+   std::unique_ptr<ExactCostPage<State, 12>> exact_page_;
+   std::vector<State> heap_;
+-  std::map<frCost, std::vector<State>> pending_;
++  drt::TogglePendingBuckets<frCost, State> pending_;
+   unsigned long long batches_ = 0;
+   unsigned long long buffered_ = 0;
+   unsigned long long stale_ = 0;
+--- a/src/drt/BUILD
++++ b/src/drt/BUILD
+@@ -121,6 +121,7 @@
+         "src/dr/FlexDR.h",
+         "src/dr/FlexGridGraph.h",
+         "src/dr/FlexWavefront.h",
++        "src/dr/FlatVectorBuckets.h",
+         "src/drt-global.h",
+         "src/frDesign.h",
+         "src/frRegionQuery.h",
+--- /dev/null
++++ b/src/drt/src/dr/FlatVectorBuckets.h
+@@ -0,0 +1,149 @@
++#pragma once
++
++#include <algorithm>
++#include <cstddef>
++#include <map>
++#include <utility>
++#include <vector>
++
++namespace drt {
++
++// Ordered vector-backed bucket table for the small number of future
++// wavefront costs observed in the selected TritonRoute worker. Each key maps
++// to a FIFO vector, matching std::map<Key, std::vector<T>> semantics.
++template <typename Key, typename T, std::size_t MaxRetainedBuckets = 16,
++          std::size_t MaxRetainedItems = 8192>
++class FlatVectorBuckets
++{
++ public:
++  struct Bucket
++  {
++    Key first;
++    std::vector<T> second;
++  };
++
++  using iterator = typename std::vector<Bucket>::iterator;
++  using const_iterator = typename std::vector<Bucket>::const_iterator;
++
++  FlatVectorBuckets()
++  {
++    active_.reserve(MaxRetainedBuckets);
++    pool_.reserve(MaxRetainedBuckets);
++  }
++
++  bool empty() const { return active_.empty(); }
++  iterator begin() { return active_.begin(); }
++  const_iterator begin() const { return active_.begin(); }
++
++  std::vector<T>& operator[](const Key& key)
++  {
++    auto position = lowerBound(key);
++    if (position != active_.end() && !(key < position->first)) {
++      return position->second;
++    }
++    std::vector<T> values;
++    if (!pool_.empty()) {
++      values = std::move(pool_.back());
++      pool_.pop_back();
++    }
++    position = active_.insert(position, Bucket{key, std::move(values)});
++    return position->second;
++  }
++
++  void erase(iterator position)
++  {
++    recycle(std::move(position->second));
++    active_.erase(position);
++  }
++
++  void clear()
++  {
++    for (auto& bucket : active_) {
++      recycle(std::move(bucket.second));
++    }
++    active_.clear();
++  }
++
++  std::size_t size() const { return active_.size(); }
++  std::size_t pooledBuckets() const { return pool_.size(); }
++
++ private:
++  iterator lowerBound(const Key& key)
++  {
++    return std::lower_bound(active_.begin(), active_.end(), key,
++                            [](const Bucket& bucket, const Key& value) {
++                              return bucket.first < value;
++                            });
++  }
++
++  void recycle(std::vector<T> values)
++  {
++    values.clear();
++    if (values.capacity() > MaxRetainedItems) {
++      std::vector<T>().swap(values);
++    }
++    if (pool_.size() < MaxRetainedBuckets) {
++      pool_.push_back(std::move(values));
++    }
++  }
++
++  std::vector<Bucket> active_;
++  std::vector<std::vector<T>> pool_;
++};
++
++}  // namespace drt
++
++namespace drt {
++
++// A/B switch with one binary: the disabled branch uses the original ordered
++// map and the enabled branch uses the contiguous ordered table.
++template <typename Key, typename T, std::size_t MaxRetainedBuckets = 16,
++          std::size_t MaxRetainedItems = 8192>
++class TogglePendingBuckets
++{
++ public:
++  explicit TogglePendingBuckets(bool use_flat) : use_flat_(use_flat) {}
++
++  bool empty() const { return use_flat_ ? flat_.empty() : map_.empty(); }
++
++  void push(const Key& key, const T& value)
++  {
++    if (use_flat_) {
++      flat_[key].push_back(value);
++    } else {
++      map_[key].push_back(value);
++    }
++  }
++
++  const Key& firstKey() const
++  {
++    return use_flat_ ? flat_.begin()->first : map_.begin()->first;
++  }
++
++  void takeFirstInto(std::vector<T>& output)
++  {
++    output.clear();
++    if (use_flat_) {
++      auto first = flat_.begin();
++      output.swap(first->second);
++      flat_.erase(first);
++    } else {
++      auto first = map_.begin();
++      output.swap(first->second);
++      map_.erase(first);
++    }
++  }
++
++  void clear()
++  {
++    flat_.clear();
++    map_.clear();
++  }
++
++ private:
++  bool use_flat_;
++  std::map<Key, std::vector<T>> map_;
++  FlatVectorBuckets<Key, T, MaxRetainedBuckets, MaxRetainedItems> flat_;
++};
++
++}  // namespace drt

@@ -1,0 +1,90 @@
+--- a/FlexGridGraph_maze.cpp
++++ b/FlexGridGraph_maze.cpp
+@@ -10,6 +10,7 @@
+ #include <cmath>
+ #include <queue>
+ #include <cstdint>
++#include <dlfcn.h>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <iostream>
+@@ -2557,7 +2558,67 @@
+     diagnostic_potential=nullptr;
+     const bool selected_call=call==selected && !ndr_ && !slack && !dominance_limit
+                              && wrong_way_watermark_multiplier_==1.0f;
+-    if (selected_call && std::getenv("HW2_DRT_USE_POTENTIAL")) {
++    const auto query_start = selected_call ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
++    const char* gpu_library = std::getenv("HW2_DRT_GPU_FIELD_LIBRARY");
++    if (selected_call && gpu_library) {
++      const auto started = std::chrono::steady_clock::now();
++      using Function = int (*)(int,int,int,const void*,const int*,int,void*);
++      static const Function solve_field = [gpu_library]() {
++        void* library = dlopen(gpu_library, RTLD_NOW | RTLD_LOCAL);
++        if (!library) throw std::runtime_error(dlerror());
++        auto fn = reinterpret_cast<Function>(dlsym(library,"hw2_drt_field_v1"));
++        if (!fn) throw std::runtime_error("CUDA field ABI symbol missing");
++        return fn;
++      }();
++      const auto loaded = std::chrono::steady_clock::now();
++      if (xDim<=0 || yDim<=0 || zDim<=0 || xDim>65536 || yDim>65536 || zDim>256)
++        throw std::runtime_error("invalid CUDA field dimensions");
++      const size_t total = size_t(xDim)*yDim*zDim;
++      if (total>20000000) throw std::runtime_error("CUDA field grid too large");
++      using Record = std::array<uint32_t,7>;
++      static_assert(sizeof(Record)==28);
++      std::vector<Record> graph(total);
++      std::vector<int> goals;
++      constexpr std::array directions = {frDirEnum::E,frDirEnum::W,frDirEnum::N,
++                                          frDirEnum::S,frDirEnum::U,frDirEnum::D};
++      for (int z=0; z<zDim; ++z) {
++        auto* layer = getTech()->getLayer(getLayerNum(z));
++        for (int y=0; y<yDim; ++y) {
++          for (int x=0; x<xDim; ++x) {
++            const int i = (z*yDim+y)*xDim+x;
++            auto& row = graph[i];
++            row[0] = isDst(x,y,z);
++            if (row[0]) goals.push_back(i);
++            for (size_t d=0; d<directions.size(); ++d) {
++              const auto dir = directions[d];
++              frMIdx nx=x, ny=y, nz=z;
++              getNextGrid(nx,ny,nz,dir);
++              uint32_t cost = UINT32_MAX;
++              if (isValid(nx,ny,nz) && hasEdge(x,y,z,dir)) {
++                cost = getCosts(x,y,z,dir,layer,false,route_with_jumpers);
++                if (cost==UINT32_MAX) throw std::runtime_error("edge sentinel collision");
++              }
++              row[1+d] = cost;
++            }
++          }
++        }
++      }
++      field.nx=xDim;
++      field.ny=yDim;
++      field.distance.resize(total);
++      const auto packed = std::chrono::steady_clock::now();
++      if (solve_field(xDim,yDim,zDim,graph.data(),goals.data(),goals.size(),field.distance.data()))
++        throw std::runtime_error("CUDA field solve failed");
++      uint64_t best=UINT64_MAX;
++      for (const auto& seed:connComps)
++        best=std::min(best,field.distance[(seed.z()*yDim+seed.y())*xDim+seed.x()]);
++      const auto finished = std::chrono::steady_clock::now();
++      const auto millis=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
++      std::fprintf(stderr,"HW2_GPU_FIELD call=%u nodes=%zu goals=%zu best=%llu load_ms=%.3f pack_ms=%.3f gpu_call_ms=%.3f setup_ms=%.3f\n",
++                   call,total,goals.size(),static_cast<unsigned long long>(best),millis(started,loaded),
++                   millis(loaded,packed),millis(packed,finished),millis(started,finished));
++      diagnostic_potential=&field;
++    } else if (selected_call && std::getenv("HW2_DRT_USE_POTENTIAL")) {
+       auto start=std::chrono::steady_clock::now();
+       field.nx=xDim; field.ny=yDim;
+       const int plane=xDim*yDim;
+@@ -2694,6 +2755,10 @@
+             call,diagnostic_potential!=nullptr,expanded,currGrid.getPathCost(),
+             std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-routing_start).count());
+         traceBackPath(currGrid, path, connComps, ccMazeIdx1, ccMazeIdx2);
++        if (selected_call) {
++          const auto wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-query_start);
++          std::fprintf(stderr,"HW2_LIVE_QUERY call=%u through_traceback_ms=%.3f\n",call,wall.count());
++        }
+         if (trace) {
+           emitMazePath(path, true, expanded);
+         }

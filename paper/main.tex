@@ -1,0 +1,176 @@
+\documentclass[sigplan,review,nonacm]{acmart}
+\settopmatter{printfolios=true}
+\citestyle{acmnumeric}
+\begin{document}
+\title{Where to Spend Routing Effort}
+\subtitle{Exact Maze Search and Violation-Driven Repair in TritonRoute}
+\author{Cui Wenjun}
+\affiliation{\institution{College of Computer Sciences, UCAS}\country{}}
+\email{cuiwenjun26@mails.ucas.ac.cn}
+\begin{abstract}
+Detailed routing accounted for 94.4\% of the time from RTL to annotated GDS in the NutShellGPU reference flow. This work reduces routing time at three levels: the states expanded during maze search, the nets selected for repair, and the retries allotted to each net. Compact search states, exact duplicate detection, and changes to rule checking together delivered a $2.04\times$ router speedup while producing byte-identical DEF files and violation reports. In a separate experiment starting from a common global-routing checkpoint, early violation-driven repair with relaxed guide penalties and shifted windows gave a $1.74\times$ speedup. Redistributing retries across passes and adjusting costs when progress stalled gave a further $1.28\times$ speedup over that policy. A fresh run on the H20 server produced annotated GDS in 679.54 seconds, a $4.99\times$ speedup over the course CPU reference. All nets were routed and no internal routing violations remained. Worst negative slack deteriorated by 6.80 ns, exposing a timing cost in the faster layout.
+The source code and reproduction instructions are available at \url{https://github.com/WendyCui1/nutshellgpu-tritonroute}.
+\end{abstract}
+\maketitle
+\section{Introduction}
+The first plausible target was a CUDA kernel. Placement repeatedly computes the half-perimeter wirelength (HPWL) of every net, an operation that maps naturally onto a GPU. A resident implementation did accelerate that kernel. Even a zero-cost placer would save only 10.07 seconds. Detailed routing accounted for 94.4\% of the time to annotated GDS. Reducing turnaround meant explaining what those 3,200.88 seconds bought.
+
+TritonRoute connects pins on a track grid, checks layout rules, and reroutes nets to resolve conflicts~\cite{drt,wxl}. A search can be expensive because its frontier contains redundant states. A repair can be expensive because it visits nets unrelated to a violation. An entire run can be expensive because it spends retries on routes that the next pass will replace. These diagnoses imply different changes and different definitions of correctness. A compact frontier should reproduce the route. Changing which nets are ripped up can produce a different route, which must then be judged on connectivity, violations and timing.
+
+These observations motivated a sequence of experiments. I first replayed a worker on a saved routing window, then ran detailed routing from a fixed global-routing checkpoint. A fresh run from RTL captured the effects of placement and routing on the final layout. The three changes target A* expansion, the choice of nets to repair, and the allocation of retries. The deployed flow also includes CUDA placement, pin-access tuning and a post-filler power-connectivity fix.
+
+\begin{figure*}[tbp]
+\centering\includegraphics[width=\textwidth]{figures/01-astar-expansion.pdf}
+\caption{One A* expansion. A shared edge view supplies cost and geometry. The predecessor side effect is committed before duplicate suppression. Integral priorities and the original tie comparison determine the next state.}
+\Description{Reference heap and optimized frontier side by side. The detail traces expansion, encoding, an exact memo test, and priority selection.}
+\label{fig:astar}
+\end{figure*}
+\section{Experimental design}
+\paragraph{Workload and timing.}
+The course Sky130 design~\cite{course} has two warps, four lanes and an eight-entry SIMT stack. Core utilization was set to 30\% with hierarchy preservation enabled. Both fresh flows synthesized 24,275 cells on the same die. The H20 server supplied two CPU threads for detailed routing. The optimized placement used CUDA. The run used the course resource envelope with a 9\,GiB memory guard for placement. I kept the course clock constraint and design-rule checks. The final fresh run started in an empty output directory with resume disabled.
+
+All speedups divide the control's elapsed time by the candidate's elapsed time within one stated boundary. A ratio below one indicates a slowdown. Three clocks answer three questions. A \emph{worker replay} measures an inner operation on a saved window. A \emph{router call} starts with pin access from a shared global-routing database and includes track assignment, initial routing, repairs and final router write-back. A \emph{course stage} additionally includes process and database I/O and the surrounding stage script. For the fresh flows I report the sum of course stages through annotated GDS, including the module-bounds dump. External design-rule checks and layout-versus-schematic (LVS) checks follow export. A second timer measured 680.33 seconds from launch to the start of Magic DRC. The course stage sum was 679.54 seconds.
+
+\paragraph{Locating the bottleneck.}
+Pin access took 136.34 seconds with the default minimum of three. A rule check on one already-routed window took 1.85 seconds, but that tells us little about repeated checks during repair. I sampled live call stacks in three windows. Maze search accounted for 74.2\% of 728 samples early in initial routing, 77.0\% of 1,148 midway through that pass and 67.1\% of 1,372 early in repair. Rule checking, including geometry preparation, accounted for 17.3\%, 13.0\% and 22.0\%, respectively. These observations justified starting with the search loop and keeping a separate count of checks caused by each reroute.
+
+\paragraph{Geometry and convergence.}
+Two runs started from the same saved inputs with each search optimization switched on and off. For changes intended to preserve geometry, I compared replay path summaries and then compared the complete routed DEF and internal violation reports byte for byte. Scheduling changes can alter the wires, so I tracked accepted window updates and the time to a fully connected route with zero internal violations. Downstream timing analysis then captured the electrical consequences of the changed geometry.
+
+\section{Three routing decisions}
+\subsection{Preserve the A* frontier order}
+A worker replay with 750 searches expanded over six million states. Each candidate prompted edge-cost reads, a predecessor update and potentially two heap operations. Two candidates at the same grid coordinate can carry different direction histories and incur different future costs. My hypothesis was that an exact cache of states admitted to the frontier could eliminate duplicate work if it compared all relevant fields and preserved predecessor semantics. Integer priorities also suggested a cheaper way to locate the next state~\cite{intq}.
+
+
+
+\paragraph{Frontier ordering and predecessor updates.}
+Both search paths share an executable, a heuristic weight and a tie order. A hash selects a memo slot. A full-state comparison determines whether the candidate is a duplicate. The predecessor update occurs before a duplicate can be dropped, so a later traceback still has the correct parent. Each replay records expansions, path summaries and violations.
+
+Figure~\ref{fig:astar} follows one candidate through the implementation. A 32-byte record carries the index, costs and packed history used by the supported search path. Neighbor generation passes a linear index from the parent and reuses an edge view for geometry and costs. The target box stays fixed during a search, so per-axis distance tables replace repeated calculations. A coarse bucket covers 4,096 integer priorities. Within the active bucket, bitmaps locate the next occupied exact cost. Candidates with equal cost retain the router's tie order. Replacing this last comparison with FIFO would require its own equivalence test.
+
+\begin{figure*}[tbp]
+\centering\includegraphics[width=\textwidth]{figures/02-selective-rerouting.pdf}
+\caption{Early repair. A marker identifies conflicting geometry. The worker can reroute the implicated nets outside the soft guide while retaining the rest. The geometry checker and the router's write-back decision still run.}
+\Description{Three example nets enter the reference queue. Two enter the optimized queue and a third stays in place. The inset shows detection, selection, a detour, and verification.}
+\label{fig:repair}
+\end{figure*}
+\paragraph{Search replay.}
+The 4,096-slot memo reduced expansions from 6,042,215 to 4,535,686 and maze time from 3.380 to 2.570 seconds, averaged over two runs in opposite order. All 750 path summaries and the 93 markers matched. A 16,384-slot memo saved only eight additional expansions and took 2.657 seconds. I retained the smaller table. In a separate experiment, bounding the search required 390 fallbacks in 750 searches and made the maze loop 6.21\% slower. This favored eliminating duplicate work inside the existing search space. The first exact fusion halved the full router call. Both runs produced identical DEF and DRC bytes, 247,181 vias and 1,448,650~$\mu$m of wire. Later refinements have their own paired comparison in Table~\ref{tab:pairs}.
+
+\subsection{Repair nets implicated by a violation}
+A faster search still runs each job in the worker queue. Why should a local spacing violation trigger rerouting of every eligible net in the window? TritonRoute already supports selecting nets from design-rule markers~\cite{wxl}. Using that policy earlier could spare unrelated nets. A selected net might, however, be steered back through the same congested global guide. I treated selection and the soft cost of leaving a guide as two independent decisions.
+
+
+
+\paragraph{Selection and guide costs.}
+Four replays started from the same 137 markers. I varied net selection and the guide-deviation cost independently, holding marker cost, retry limit and checker fixed. For each combination I counted maze calls, checker calls and candidate markers, and recorded whether the router committed the new geometry.
+
+\begin{table}[t]
+\caption{One repair window, 137 starting markers. The marker cost is 8 and the per-net limit is 3 throughout.}
+\label{tab:cross}\centering
+\begin{tabular}{llrrrr}
+\toprule Nets & Guide cost & Maze & Checks & Marks & Kept\\
+\midrule All & On & 899 & 787 & 134 & Yes\\
+Marked & On & 552 & 548 & 166 & No\\
+All & Off & 749 & 614 & 96 & Yes\\
+Marked & Off & 376 & 318 & 79 & Yes\\
+\bottomrule\end{tabular}
+\end{table}
+
+\begin{figure*}[tbp]
+\centering\includegraphics[width=\textwidth]{figures/03-retry-controller.pdf}
+\caption{Per-net retries across passes. Initial routing and the first two repairs use caps of 1, 3 and 8. A repeated low marker count permits bounded cost overrides. Final write-back is followed by connectivity and violation checks.}
+\Description{A pass returns the remaining marker count. A small repeated nonzero count selects cost 64, then 16, then allows native stubborn-tile repair on successive eligible observations.}
+\label{fig:retry}
+\end{figure*}
+\paragraph{Interaction between selection and guide cost.}
+With guide cost on, selective repair cut searches but produced 166 markers and the worker rejected the result. With guide cost off, the same selector produced 79 markers and the worker accepted the geometry. Relative to broad selection with guide cost on, it cut maze calls by 58.2\% and checker calls by 59.6\% (Table~\ref{tab:cross}). Raising the marker cost to 32 in a further replay produced 78 markers. On the full initial pass, disabling only guide-deviation cost reduced time from 326.62 to 262.97 seconds and increased vias from 240,725 to 249,583. The detour is both a source of freedom and a reason to check downstream timing.
+
+I retained global routing and its guide database, disabled the soft deviation cost in the initial pass and first two repairs, raised early repair marker cost from 8 to 32, and shifted repair windows so a boundary conflict could be reconsidered from another window (Figure~\ref{fig:repair}). The final nominal widths and offsets are $(5,0)$, $(5,-2)$ and $(7,-5)$. The grouped policy completed an internally clean route in 966.54 seconds versus 1,684.58 on the same checkpoint. Narrowing the first repair window was tested separately at the course-stage boundary.
+
+\subsection{Spend retries where they can finish a repair}
+A uniform limit of three retries per net gives a disposable initial route the same opportunity as a late route blocking closure. My hypothesis was that retries removed from the initial pass would be more valuable in the second targeted repair. The relevant cost is the time to the last resolved violation. At the other extreme, a few remaining violations can trigger an expensive native search over difficult windows. I wanted a bounded probe of alternative costs before handing those windows to native repair.
+
+
+
+\paragraph{Retry control.}
+The single-step interface exposes the arguments of each pass and records elapsed time and remaining markers. When successive passes end with the same count between 1 and 32, the controller tries marker costs of 64 and then 16 on successive eligible passes. A third override repeats the last arguments to allow native stubborn-tile repair. All other passes follow the scheduled arguments. After \texttt{step\_end}, the run checks connectivity and requires zero internal violations (Figure~\ref{fig:retry}).
+
+\paragraph{Cost across passes.}
+Lowering the initial cap from 3 to 1 cut the initial pass from 262.97 to 127.70 seconds while leaving 56,646 markers instead of 38,294. The experiment deliberately incurred more repair work. With staged limits and the tail controller together, full routing still fell from 966.54 to 753.14 seconds. A test in repair two explains why I kept a cap of 8. Reducing it to 4 shortened that pass from 109.76 to 88.79 seconds, but left 1,034 markers instead of 522. The complete stage grew from 473.15 to 483.26 seconds. The four-retry cap gave a $1.24\times$ improvement for that pass but only $0.98\times$ end to end within the routing stage. I kept the locally slower pass. One remaining violation still needed native repair in the grouped experiment, so the entire saving cannot be assigned to the tail override.
+\input{inventory}
+\section{Changes across the deployed flow}
+\paragraph{CUDA placement.}
+The course GPU path already keeps pin coordinates and net-to-pin indices resident. Its per-net traversal suggested splitting a long pin list across lanes. The optional CUDA path reuses those arrays and the producer stream. I checked every box and the total HPWL against the reference and timed the scalar-return call separately from cold setup. One 32-lane warp reduces the four coordinate extrema for one net from CSR-indexed pins. Four warps share a 128-thread block. The kernel writes net boxes on device and accumulates 64-bit HPWL in a persistent buffer. Each block performs one atomic add. Empty nets retain their sentinel values. The normal path returns a scalar.
+
+On a snapshot of 24,426 nets and 99,426 pins, median resident time was 0.035291 ms versus 0.099055 ms for a two-thread CPU CSR reference, a $2.81\times$ speedup for the resident call. Uploading coordinates and returning all boxes on each call took 0.168637 ms on GPU versus 0.102271 ms on CPU. The integrated path therefore keeps the boxes on the device. Whole-stage placement on the fresh optimized and reference flows took 15.10 and 10.07 seconds, respectively. The measured flow saving therefore cannot be credited to placement.
+
+The kernel tests cover nonidentity pin indices, extreme coordinates and empty nets. Nonidentity indices catch an assumption that pins are numbered in net order. Extreme coordinates expose overflow if a 32-bit subtraction occurs before promotion. Empty nets must retain their sentinel. The timed scalar-return call excludes the diagnostic copy of all bounding boxes.
+
+\paragraph{Access candidates and fixed geometry.}
+The pin-access generator validates alternative entry points. I varied the minimum number of access points on a fixed database and recorded candidate counts and elapsed time. Reducing the standard-cell minimum from 3 to 2 cut pin access from 136.343 to 50.569 seconds, with valid via access points falling from 3,860 to 2,281. The completed route tests whether the remaining choices suffice for this design. Fixed polygon corners also recur in incremental checks. Pre-indexing outer and hole corners reuses immutable geometry. The checker replay measured a 24.26\% reduction in inner check time. The first change reduces routing choices. The second accelerates a membership test.
+
+\begin{table*}[tbp]
+\caption{Matched routing experiments. Each speedup is before/after for the indicated clock. Only the policy rows sharing 966.54 seconds form a direct sequence.}
+\label{tab:pairs}\centering
+\begin{tabular}{@{}p{1.98in}p{1.08in}rrrl@{}}
+\toprule Change & Boundary & Before (s) & After (s) & Speedup & Check\\
+\midrule First exact fusion & Router call & 4,012.39 & 1,968.05 & $2.04\times$ & Same DEF and DRC\\
+Target geometry, compact child, cost page & Router call & 1,936.72 & 1,685.42 & $1.15\times$ & Same DEF and DRC\\
+Guide, marked nets, window schedule & Router call & 1,684.58 & 966.54 & $1.74\times$ & Routed, 0 markers\\
+Staged retries and plateau response & Router call & 966.54 & 753.14 & $1.28\times$ & Routed, 0 markers\\
+First repair window width 7 to 5 & Course routing stage & 473.15 & 447.99 & $1.06\times$ & Routed, 0 markers\\
+\bottomrule\end{tabular}
+\end{table*}
+\paragraph{Which inner-loop additions paid for themselves?}
+For the switches in Table~\ref{tab:inventory}, I tested changes separately on saved initial-routing and repair workers before combining compatible paths. Source- and neighbor-index propagation, planar strides and edge views all address repeated coordinate arithmetic. Their effects overlap. On the initial worker, the compact queue with integer traceback took 1.9097 seconds in the routing loop. Sharing the parent commit and reusing the edge view brought it to 1.7504 seconds. Directly consuming the best child changed that to 1.7490 seconds. On the repair worker the last step moved 1.8815 to 1.8816 seconds. I kept direct pop enabled. Its marginal benefit was too small to resolve. This distinction also applies to the 17-switch inventory as a whole: it specifies the executable, whereas a paired timing identifies a benefit.
+
+\paragraph{Build and run control.}
+I restricted \texttt{-march=native} to the maze-search translation unit and paired it with per-axis distance tables. The paired full-design initial routes used the same input and produced identical DEF and DRC bytes. The pair reduced 353.76 to 349.57 seconds. The deployed flow uses separate placement and detailed-routing binaries, two routing threads, an empty output directory, resource checks and distinct timestamps for GDS and post-GDS verification. That prevents checkpoint reuse from being mistaken for a fresh-flow saving.
+
+\begin{table}[tbp]
+\caption{Independent fresh flows on H20. The stage totals end at annotated GDS. Less negative slack is better.}
+\label{tab:flow}\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule Measure & Course CPU & Modified\\
+\midrule Placement (s) & 10.07 & 15.10\\
+Detailed routing (s) & 3,200.88 & 473.17\\
+Through annotated GDS (s) & 3,392.13 & 679.54\\
+Synthesized cells & 24,275 & 24,275\\
+Die area ($\mu$m$^2$) & 879,206.28 & 879,206.28\\
+Internal routing violations & 0 & 0\\
+Worst negative slack (ns) & $-259.68$ & $-266.48$\\
+Total negative slack (ns) & $-430{,}968.06$ & $-480{,}459.59$\\
+\bottomrule\end{tabular}
+\end{table}
+\paragraph{Power connectivity.}
+Filler placement adds physical instances after earlier power connections have been applied. An extraction mismatch could therefore survive a zero internal marker count if new supply or bulk pins remained unbound. I compared pin connectivity before and after reapplying the course VDD/VSS rules. Calling \texttt{global\_connect} after filler placement bound 347,640 supply and bulk pins on 86,910 instances in the audit. I retained the fix for connectivity. Its evidence is the number of corrected connections. No speedup was assigned. Table~\ref{tab:inventory} gives the complete switch-level inventory for the routing binary.
+
+
+\section{End-to-end routing results}
+
+
+Table~\ref{tab:pairs} distinguishes implementation changes that reproduce the same wires from scheduling changes that can produce a different physical design. The first exact pair gave a $2.04\times$ speedup on the same routed outcome. The later exact bundle was tested against another build. On the shared policy checkpoint, the two changes together gave a $2.24\times$ speedup on the same input. The full-router comparisons generally have one run per arm. They do not estimate a population mean. Multiplying ratios across unrelated controls would overstate the evidence.
+
+
+
+\paragraph{Checkpoint replay and write-back.}
+The worker harness restores saved window inputs and emits path and marker summaries. For the exact full-run pair, the harness also saves each output DEF and DRC report for a byte comparison. For policy tests, the single-step wrapper records the pass index, remaining markers and elapsed microseconds immediately after each router step. Keeping the rejected candidate marker count in the worker table is essential: a favorable time otherwise can describe a route that was never written back. In the final stage script, filler placement and supply connection run before the routed database is handed to extraction. The three timing boundaries distinguish fewer queue operations, fewer attempted reroutes, and a shorter course stage.
+
+\paragraph{What the fresh runs establish.}
+The course timer measured 473.17 seconds for detailed routing, 69.6\% of the modified total. Synthesis was next at 105.66 seconds. Relative to the fresh course CPU reference, routing was $6.76\times$ faster and the flow through annotated GDS was $4.99\times$ faster (Table~\ref{tab:flow}). Independent placement runs feed these routings. The matched window experiment selected the final setting at 447.99 seconds. The fresh routing stage for that setting took 473.17 seconds.
+
+\paragraph{Quality and limits.}
+The course flow reports area, cell count, internal violations, timing, external DRC and LVS~\cite{course}. The final run satisfies the size and internal routing checks. Worst slack deteriorated by 6.80 ns and total negative slack by 49,491.53 ns. Relaxing soft guides changed via counts in isolation, and selective rip-up changed wire geometry. Either could affect extracted delays. The runs do not identify a responsible net or establish which change caused the timing regression. The archived final run record reaches the start of Magic DRC. A completed external DRC/LVS verdict for that layout is unavailable in this record. The 679.54 seconds measure time through GDS export. The full routing study covers one design. Transfer to another design and run-to-run variance remain open.
+
+\section{Related work and implications}
+TritonRoute-WXL integrates a rule checker and a marker-driven repair queue~\cite{wxl}. The course router inherits both. My change concerns when to activate it, how to price departure from a guide and how many retries to allow. Integer priority structures exploit ordered integer keys~\cite{intq}. Equal-cost ordering and predecessor history made a direct substitution insufficient here. GAMER exploits rectilinear routing with parallel sweeps and implements its GPU method in a global router~\cite{gamer}. In this study CUDA accelerates the placement reduction. The detailed-route experiments target the CPU worker and existing incremental checker on the H20 server.
+
+
+
+\section{Conclusion}
+The routing trace led to interventions at three scales. Compact exact expansion reduced the cost of reproducing a route. Selective repair plus freedom to depart from guides reduced the searches triggered by a local conflict. Staged retries allowed a cheap initial route to carry work into the passes best placed to finish it. The exact comparison reproduced every DEF byte. Changing the schedule reduced time to zero internal violations and changed the wires. The fresh flow cut time through annotated GDS by 80.0\% on this design. Closing the slack gap requires a timing-aware selection criterion and a complete external validation record for the same layout.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+\end{document}

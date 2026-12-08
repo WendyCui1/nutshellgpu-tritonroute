@@ -1,0 +1,16 @@
+{
+  "scope": "whole first routing iteration, pin access excluded",
+  "cases": {
+    "reference": {
+      "elapsed_s": 394.178886,
+      "drv": 47083
+    },
+    "optimized": {
+      "elapsed_s": 378.383118,
+      "drv": 47083
+    }
+  },
+  "speedup": 1.041745435376427,
+  "identical_def": true,
+  "identical_drc": true
+}

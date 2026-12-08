@@ -1,0 +1,283 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -17,6 +17,7 @@
+ #include <string>
+ #include <type_traits>
+ #include <vector>
++#include <utility>
+ 
+ #include "db/drObj/drPin.h"
+ #include "db/tech/frLayer.h"
+@@ -820,6 +821,118 @@
+ 
+ 
+ namespace {
++struct RuleMemoKey
++{
++  int layer;
++  frCoord length;
++  unsigned char kind;
++  unsigned char flags;
++  bool operator==(const RuleMemoKey&) const = default;
++};
++
++struct RuleMemoEntry
++{
++  RuleMemoKey key{};
++  uint32_t generation = 0;
++  bool value = false;
++};
++
++class RuleMemo
++{
++ public:
++  void begin(bool trace)
++  {
++    trace_ = trace;
++    requests_ = 0;
++    hits_ = 0;
++    if (++generation_ == 0) {
++      for (auto& entry : entries_) {
++        entry.generation = 0;
++      }
++      ++generation_;
++    }
++  }
++
++  template <class Fn>
++  bool query(const RuleMemoKey& key, Fn&& compute)
++  {
++    ++requests_;
++    const auto raw = (static_cast<uint64_t>(static_cast<uint32_t>(key.layer))
++                      * 0x9e3779b97f4a7c15ULL)
++                     ^ (static_cast<uint64_t>(static_cast<uint32_t>(key.length))
++                        * 0xd1342543de82ef95ULL)
++                     ^ (static_cast<uint64_t>(key.kind) << 8) ^ key.flags;
++    auto& entry = entries_[raw & (entries_.size() - 1)];
++    if (entry.generation == generation_ && entry.key == key) {
++      ++hits_;
++      return entry.value;
++    }
++    const bool value = compute();
++    entry = RuleMemoEntry{key, generation_, value};
++    return value;
++  }
++
++  void report() const
++  {
++    if (trace_) {
++      std::fprintf(stderr, "HW2_DRT_RULE_MEMO requests=%llu hits=%llu\\n",
++                   requests_, hits_);
++    }
++  }
++
++ private:
++  std::vector<RuleMemoEntry> entries_ = std::vector<RuleMemoEntry>(1u << 12);
++  uint32_t generation_ = 0;
++  unsigned long long requests_ = 0;
++  unsigned long long hits_ = 0;
++  bool trace_ = false;
++};
++
++thread_local RuleMemo* active_rule_memo = nullptr;
++
++class ScopedRuleMemo
++{
++ public:
++  explicit ScopedRuleMemo(bool trace)
++      : previous_(active_rule_memo)
++  {
++    static const bool enabled = [] {
++      const char* value = std::getenv("HW2_DRT_RULE_MEMO");
++      return value && value[0] == '1' && value[1] == '\0';
++    }();
++    active_rule_memo = nullptr;
++    if (enabled) {
++      thread_local RuleMemo storage;
++      storage.begin(trace);
++      active_rule_memo = &storage;
++    }
++  }
++  ~ScopedRuleMemo()
++  {
++    if (active_rule_memo) {
++      active_rule_memo->report();
++    }
++    active_rule_memo = previous_;
++  }
++
++ private:
++  RuleMemo* previous_;
++};
++
++template <class Fn>
++bool queryRuleMemo(unsigned char kind,
++                   int layer,
++                   frCoord length,
++                   unsigned char flags,
++                   Fn&& compute)
++{
++  if (!active_rule_memo) {
++    return compute();
++  }
++  return active_rule_memo->query(
++      RuleMemoKey{layer, length, kind, flags}, std::forward<Fn>(compute));
++}
++
+ struct EdgeMemoEntry
+ {
+   uint64_t key = 0;
+@@ -1562,22 +1675,22 @@
+         auto gap = abs(nextPoint.y() - dstPoint1.y());
+         if (gap
+             && (layerNum - 2 < router_cfg_->BOTTOM_ROUTING_LAYER
+-                || getTech()->isVia2ViaForbiddenLen(
+-                    gridZ - 1, false, false, false, gap, ndr_))
++                || queryRuleMemo(1, gridZ - 1, gap, ((static_cast<unsigned char>(false) ? 1 : 0) | (static_cast<unsigned char>(false) ? 2 : 0) | (static_cast<unsigned char>(false) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(
++                    gridZ - 1, false, false, false, gap, ndr_); }))
+             && (layerNum + 2 > getTech()->getTopLayerNum()
+-                || getTech()->isVia2ViaForbiddenLen(
+-                    gridZ + 1, true, true, false, gap, ndr_))) {
++                || queryRuleMemo(1, gridZ + 1, gap, ((static_cast<unsigned char>(true) ? 1 : 0) | (static_cast<unsigned char>(true) ? 2 : 0) | (static_cast<unsigned char>(false) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(
++                    gridZ + 1, true, true, false, gap, ndr_); }))) {
+           isForbidden = true;
+         }
+       } else if (!isH && dstMazeIdx1.x() == dstMazeIdx2.x()) {
+         auto gap = abs(nextPoint.x() - dstPoint1.x());
+         if (gap
+             && (layerNum - 2 < router_cfg_->BOTTOM_ROUTING_LAYER
+-                || getTech()->isVia2ViaForbiddenLen(
+-                    gridZ - 1, false, false, true, gap, ndr_))
++                || queryRuleMemo(1, gridZ - 1, gap, ((static_cast<unsigned char>(false) ? 1 : 0) | (static_cast<unsigned char>(false) ? 2 : 0) | (static_cast<unsigned char>(true) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(
++                    gridZ - 1, false, false, true, gap, ndr_); }))
+             && (layerNum + 2 > getTech()->getTopLayerNum()
+-                || getTech()->isVia2ViaForbiddenLen(
+-                    gridZ + 1, true, true, true, gap, ndr_))) {
++                || queryRuleMemo(1, gridZ + 1, gap, ((static_cast<unsigned char>(true) ? 1 : 0) | (static_cast<unsigned char>(true) ? 2 : 0) | (static_cast<unsigned char>(true) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(
++                    gridZ + 1, true, true, true, gap, ndr_); }))) {
+           isForbidden = true;
+         }
+       }
+@@ -1724,60 +1837,60 @@
+     // check only y
+     if (currVLengthX == 0 && currVLengthY > 0) {
+       isForbiddenVia2Via
+-          = getTech()->isVia2ViaForbiddenLen(gridZ,
++          = queryRuleMemo(1, gridZ, currVLengthY, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(false) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(gridZ,
+                                              !(currGrid.isPrevViaUp()),
+                                              !isCurrViaUp,
+                                              false,
+                                              currVLengthY,
+-                                             ndr_);
++                                             ndr_); });
+       // check only x
+     } else if (currVLengthX > 0 && currVLengthY == 0) {
+       isForbiddenVia2Via
+-          = getTech()->isVia2ViaForbiddenLen(gridZ,
++          = queryRuleMemo(1, gridZ, currVLengthX, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(true) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(gridZ,
+                                              !(currGrid.isPrevViaUp()),
+                                              !isCurrViaUp,
+                                              true,
+                                              currVLengthX,
+-                                             ndr_);
++                                             ndr_); });
+       // check both x and y
+     } else {
+-      if (getTech()->isVia2ViaPRL(gridZ,
++      if (queryRuleMemo(2, gridZ, currVLengthY, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(false) ? 4 : 0)), [&] { return getTech()->isVia2ViaPRL(gridZ,
+                                   !(currGrid.isPrevViaUp()),
+                                   !isCurrViaUp,
+                                   false,
+-                                  currVLengthY)
+-          || getTech()->isVia2ViaPRL(gridZ,
++                                  currVLengthY); })
++          || queryRuleMemo(2, gridZ, currVLengthX, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(true) ? 4 : 0)), [&] { return getTech()->isVia2ViaPRL(gridZ,
+                                      !(currGrid.isPrevViaUp()),
+                                      !isCurrViaUp,
+                                      true,
+-                                     currVLengthX)) {
++                                     currVLengthX); })) {
+         isForbiddenVia2Via
+-            = getTech()->isVia2ViaForbiddenLen(gridZ,
++            = queryRuleMemo(1, gridZ, currVLengthY, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(false) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(gridZ,
+                                                !(currGrid.isPrevViaUp()),
+                                                !isCurrViaUp,
+                                                false,
+                                                currVLengthY,
+-                                               ndr_)
+-              || getTech()->isVia2ViaForbiddenLen(gridZ,
++                                               ndr_); })
++              || queryRuleMemo(1, gridZ, currVLengthX, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(true) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(gridZ,
+                                                   !(currGrid.isPrevViaUp()),
+                                                   !isCurrViaUp,
+                                                   true,
+                                                   currVLengthX,
+-                                                  ndr_);
++                                                  ndr_); });
+       } else {
+         isForbiddenVia2Via
+-            = getTech()->isVia2ViaForbiddenLen(gridZ,
++            = queryRuleMemo(1, gridZ, currVLengthY, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(false) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(gridZ,
+                                                !(currGrid.isPrevViaUp()),
+                                                !isCurrViaUp,
+                                                false,
+                                                currVLengthY,
+-                                               ndr_)
+-              && getTech()->isVia2ViaForbiddenLen(gridZ,
++                                               ndr_); })
++              && queryRuleMemo(1, gridZ, currVLengthX, ((static_cast<unsigned char>(!(currGrid.isPrevViaUp())) ? 1 : 0) | (static_cast<unsigned char>(!isCurrViaUp) ? 2 : 0) | (static_cast<unsigned char>(true) ? 4 : 0)), [&] { return getTech()->isVia2ViaForbiddenLen(gridZ,
+                                                   !(currGrid.isPrevViaUp()),
+                                                   !isCurrViaUp,
+                                                   true,
+                                                   currVLengthX,
+-                                                  ndr_);
++                                                  ndr_); });
+       }
+     }
+ 
+@@ -1807,14 +1920,14 @@
+       // if there was a turn before
+       if (currDir == frDirEnum::W || currDir == frDirEnum::E) {
+         tLength = currGrid.getTLength();
+-        if (getTech()->isViaForbiddenTurnLen(
+-                gridZ, !isTLengthViaUp, true, tLength, ndr_)) {
++        if (queryRuleMemo(3, gridZ, tLength, ((static_cast<unsigned char>(!isTLengthViaUp) ? 1 : 0) | (static_cast<unsigned char>(true) ? 2 : 0)), [&] { return getTech()->isViaForbiddenTurnLen(
++                gridZ, !isTLengthViaUp, true, tLength, ndr_); })) {
+           isForbiddenTLen = true;
+         }
+       } else if (currDir == frDirEnum::S || currDir == frDirEnum::N) {
+         tLength = currGrid.getTLength();
+-        if (getTech()->isViaForbiddenTurnLen(
+-                gridZ, !isTLengthViaUp, false, tLength, ndr_)) {
++        if (queryRuleMemo(3, gridZ, tLength, ((static_cast<unsigned char>(!isTLengthViaUp) ? 1 : 0) | (static_cast<unsigned char>(false) ? 2 : 0)), [&] { return getTech()->isViaForbiddenTurnLen(
++                gridZ, !isTLengthViaUp, false, tLength, ndr_); })) {
+           isForbiddenTLen = true;
+         }
+       }
+@@ -1823,14 +1936,14 @@
+       isTLengthViaUp = currGrid.isPrevViaUp();
+       if (currDir == frDirEnum::W || currDir == frDirEnum::E) {
+         currGrid.getVLength(tLength, tLengthDummy);
+-        if (getTech()->isViaForbiddenTurnLen(
+-                gridZ, !isTLengthViaUp, true, tLength, ndr_)) {
++        if (queryRuleMemo(3, gridZ, tLength, ((static_cast<unsigned char>(!isTLengthViaUp) ? 1 : 0) | (static_cast<unsigned char>(true) ? 2 : 0)), [&] { return getTech()->isViaForbiddenTurnLen(
++                gridZ, !isTLengthViaUp, true, tLength, ndr_); })) {
+           isForbiddenTLen = true;
+         }
+       } else if (currDir == frDirEnum::S || currDir == frDirEnum::N) {
+         currGrid.getVLength(tLengthDummy, tLength);
+-        if (getTech()->isViaForbiddenTurnLen(
+-                gridZ, !isTLengthViaUp, false, tLength, ndr_)) {
++        if (queryRuleMemo(3, gridZ, tLength, ((static_cast<unsigned char>(!isTLengthViaUp) ? 1 : 0) | (static_cast<unsigned char>(false) ? 2 : 0)), [&] { return getTech()->isViaForbiddenTurnLen(
++                gridZ, !isTLengthViaUp, false, tLength, ndr_); })) {
+           isForbiddenTLen = true;
+         }
+       }
+@@ -2250,6 +2363,7 @@
+         !slack && !ndr_ && !debug_ && !graphics_
+         && drWorker_->getDRIter() < debugMazeIter, trace,
+         compact_queue && can_pack);
++    const ScopedRuleMemo rule_memo(trace);
+     const ScopedEdgeMemo edge_memo(
+         !ndr_ && !debug_ && !graphics_ && drWorker_->getDRIter() < debugMazeIter,
+         trace);

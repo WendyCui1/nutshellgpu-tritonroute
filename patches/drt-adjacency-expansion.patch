@@ -1,0 +1,40 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -1612,6 +1612,8 @@
+       const frMIdx x_count = xCoords_.size();
+       const frMIdx y_count = yCoords_.size();
+       const frMIdx z_count = zCoords_.size();
++      const unsigned adjacency = nodes_[source].adjacent;
++      const bool verify_adjacency = traceMazeSearch();
+       const frMIdx x_stride = horizontal ? 1 : y_count;
+       const frMIdx y_stride = horizontal ? x_count : 1;
+       const auto expand_neighbor = [&]<frDirEnum Dir>(bool valid,
+@@ -1625,14 +1627,21 @@
+         constexpr bool layer_change = Dir == frDirEnum::D || Dir == frDirEnum::U;
+         constexpr bool positive
+             = Dir == frDirEnum::E || Dir == frDirEnum::N || Dir == frDirEnum::U;
++        constexpr bool x_axis = Dir == frDirEnum::E || Dir == frDirEnum::W;
++        const bool connected = (adjacency & (1u << static_cast<unsigned>(Dir))) != 0;
++        if (verify_adjacency) {
++          const auto dest = layer_change ? getIdx(nx, ny, nz) : source + offset;
++          const auto& canonical = nodes_[positive ? source : dest];
++          const bool reference = layer_change ? canonical.hasUpEdge
++                               : x_axis ? canonical.hasEastEdge : canonical.hasNorthEdge;
++          if (connected != reference) {
++            std::fputs("adjacency differs from canonical edge\n",stderr);
++            std::abort();
++          }
++        }
++        if (!connected) return;
+         const auto dest = layer_change ? getIdx(nx, ny, nz) : source + offset;
+-        const auto& canonical = nodes_[positive ? source : dest];
+-        constexpr bool x_axis = Dir == frDirEnum::E || Dir == frDirEnum::W;
+-        const bool connected = layer_change ? canonical.hasUpEdge
+-                               : x_axis ? canonical.hasEastEdge : canonical.hasNorthEdge;
+-        if (!connected || srcs_[dest]) {
+-          return;
+-        }
++        if (srcs_[dest]) return;
+         const auto bits = static_cast<std::size_t>(dest) * 3;
+         const bool has_predecessor
+             = prev_dir_bytes_.empty()

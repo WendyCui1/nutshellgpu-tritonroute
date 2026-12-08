@@ -1,0 +1,3 @@
+*.patch -text
+*.gds binary
+*.pdf binary

@@ -1,0 +1,85 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -1058,6 +1058,47 @@
+   return active_rule_memo->query(
+       RuleMemoKey{layer, length, kind, flags}, std::forward<Fn>(compute));
+ }
++
++struct Degree2Profile
++{
++  unsigned long long popped = 0;
++  unsigned long long degree2 = 0;
++  unsigned long long straight_degree2 = 0;
++};
++
++thread_local Degree2Profile* active_degree2_profile = nullptr;
++
++class ScopedDegree2Profile
++{
++ public:
++  explicit ScopedDegree2Profile(bool trace) : previous_(active_degree2_profile)
++  {
++    static const bool enabled = [] {
++      const char* value = std::getenv("HW2_DRT_PROFILE_DEGREE2");
++      return value && value[0] == '1' && value[1] == '\0';
++    }();
++    active_degree2_profile = nullptr;
++    if (enabled) {
++      stats_ = Degree2Profile{};
++      active_degree2_profile = &stats_;
++      trace_ = trace;
++    }
++  }
++  ~ScopedDegree2Profile()
++  {
++    if (active_degree2_profile && trace_) {
++      std::fprintf(stderr,
++                   "HW2_DRT_DEGREE2 popped=%llu degree2=%llu straight=%llu\\n",
++                   stats_.popped, stats_.degree2, stats_.straight_degree2);
++    }
++    active_degree2_profile = previous_;
++  }
++
++ private:
++  Degree2Profile stats_{};
++  Degree2Profile* previous_;
++  bool trace_ = false;
++};
+ 
+ struct EdgeMemoEntry
+ {
+@@ -1563,6 +1604,26 @@
+                                     const odb::Point& centerPt,
+                                     bool route_with_jumpers)
+ {
++  if (active_degree2_profile) {
++    auto& profile = *active_degree2_profile;
++    ++profile.popped;
++    unsigned degree = 0;
++    for (const auto dir : frDirEnumAll) {
++      degree += hasEdge(currGrid.x(), currGrid.y(), currGrid.z(), dir);
++    }
++    if (degree == 2) {
++      ++profile.degree2;
++      const auto last = currGrid.getLastDir();
++      if (last != frDirEnum::UNKNOWN) {
++        const auto reverse_dir = static_cast<frDirEnum>(
++            OPPOSITEDIR - static_cast<int>(last));
++        if (hasEdge(currGrid.x(), currGrid.y(), currGrid.z(), last)
++            && hasEdge(currGrid.x(), currGrid.y(), currGrid.z(), reverse_dir)) {
++          ++profile.straight_degree2;
++        }
++      }
++    }
++  }
+   static const bool indexed_neighbors = [] {
+     const char* mode = std::getenv("HW2_DRT_INDEXED_NEIGHBORS");
+     return mode && mode[0] == '1' && mode[1] == '\0';
+@@ -2523,6 +2584,7 @@
+         !slack && !ndr_ && !debug_ && !graphics_
+         && drWorker_->getDRIter() < debugMazeIter, trace,
+         compact_queue && can_pack);
++    const ScopedDegree2Profile degree2_profile(trace);
+     const ScopedRuleMemo rule_memo(trace);
+     const ScopedEdgeMemo edge_memo(
+         !ndr_ && !debug_ && !graphics_ && drWorker_->getDRIter() < debugMazeIter,

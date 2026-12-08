@@ -1,0 +1,176 @@
+--- a/src/drt/src/dr/FlexDR_maze.cpp
++++ b/src/drt/src/dr/FlexDR_maze.cpp
+@@ -3,8 +3,11 @@
+ 
+ #include <algorithm>
+ #include <cassert>
++#include <chrono>
+ #include <cmath>
+ #include <cstdint>
++#include <cstdio>
++#include <cstdlib>
+ #include <iostream>
+ #include <iterator>
+ #include <limits>
+@@ -51,6 +54,80 @@
+ using odb::dbTechLayerType;
+ 
+ namespace drt {
++
++namespace {
++using ProfileClock = std::chrono::steady_clock;
++
++struct WorkerTimes
++{
++  std::chrono::nanoseconds maze{};
++  std::chrono::nanoseconds gc{};
++  unsigned long long maze_calls = 0;
++  unsigned long long gc_calls = 0;
++};
++thread_local WorkerTimes* worker_times = nullptr;
++
++bool profileDrcWorker()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_PROFILE");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return enabled;
++}
++
++class WorkerProfile
++{
++ public:
++  explicit WorkerProfile(int iteration) : iteration_(iteration)
++  {
++    if (profileDrcWorker()) {
++      start_ = ProfileClock::now();
++      worker_times = &times_;
++    }
++  }
++
++  ~WorkerProfile()
++  {
++    if (!profileDrcWorker()) {
++      return;
++    }
++    const auto total = std::chrono::duration_cast<std::chrono::nanoseconds>(
++        ProfileClock::now() - start_);
++    worker_times = nullptr;
++    std::fprintf(stderr,
++                 "HW2_DRT_WORKER iter=%d total_ns=%lld maze_ns=%lld "
++                 "gc_ns=%lld maze_calls=%llu gc_calls=%llu\n",
++                 iteration_,
++                 static_cast<long long>(total.count()),
++                 static_cast<long long>(times_.maze.count()),
++                 static_cast<long long>(times_.gc.count()),
++                 times_.maze_calls,
++                 times_.gc_calls);
++  }
++
++ private:
++  int iteration_;
++  ProfileClock::time_point start_;
++  WorkerTimes times_;
++};
++
++template <typename Function>
++auto recordWorkerTime(std::chrono::nanoseconds WorkerTimes::*elapsed,
++                      unsigned long long WorkerTimes::*calls,
++                      Function function)
++{
++  if (!worker_times) {
++    return function();
++  }
++  const auto start = ProfileClock::now();
++  auto result = function();
++  worker_times->*elapsed += std::chrono::duration_cast<std::chrono::nanoseconds>(
++      ProfileClock::now() - start);
++  ++(worker_times->*calls);
++  return result;
++}
++}  // namespace
+ 
+ namespace gtl = boost::polygon;
+ 
+@@ -1733,11 +1810,13 @@
+ 
+ void FlexDRWorker::route_queue()
+ {
++  WorkerProfile profile(getDRIter());
+   std::queue<RouteQueueEntry> rerouteQueue;
+ 
+   if (needRecheck_) {
+     gcWorker_->setEnableSurgicalFix(true);
+-    gcWorker_->main();
++    recordWorkerTime(
++        &WorkerTimes::gc, &WorkerTimes::gc_calls, [&] { return gcWorker_->main(); });
+     writeGCPatchesToDRWorker();
+     gcWorker_->clearPWires();
+     setMarkers(gcWorker_->getMarkers());
+@@ -1776,7 +1855,8 @@
+   // end
+   gcWorker_->resetTargetNet();
+   gcWorker_->setEnableSurgicalFix(true);
+-  gcWorker_->main();
++  recordWorkerTime(
++        &WorkerTimes::gc, &WorkerTimes::gc_calls, [&] { return gcWorker_->main(); });
+   // write back GC patches
+   writeGCPatchesToDRWorker();
+ 
+@@ -1984,7 +2064,8 @@
+       if (gcWorker_->setTargetNet(net)) {
+         gcWorker_->updateDRNet(net);
+         gcWorker_->setEnableSurgicalFix(true);
+-        gcWorker_->main();
++        recordWorkerTime(
++        &WorkerTimes::gc, &WorkerTimes::gc_calls, [&] { return gcWorker_->main(); });
+         modEolCosts_poly(gcWorker_->getTargetNet(), ModCostType::addRouteShape);
+         // write back GC patches
+         drNet* currNet = net;
+@@ -2049,7 +2130,8 @@
+           gcWorker_->setTargetNet(net->getFrNet());
+           gcWorker_->updateDRNet(net);
+           gcWorker_->setEnableSurgicalFix(true);
+-          gcWorker_->main();
++          recordWorkerTime(
++        &WorkerTimes::gc, &WorkerTimes::gc_calls, [&] { return gcWorker_->main(); });
+           if (gcWorker_->getMarkers().empty()) {
+             net->setModified(true);
+             writeGCPatchesToDRWorker();
+@@ -2067,12 +2149,14 @@
+         if (obj->typeId() == frcNet) {
+           auto net = static_cast<frNet*>(obj);
+           if (gcWorker_->setTargetNet(net)) {
+-            gcWorker_->main();
++            recordWorkerTime(
++        &WorkerTimes::gc, &WorkerTimes::gc_calls, [&] { return gcWorker_->main(); });
+             didCheck = true;
+           }
+         } else {
+           if (gcWorker_->setTargetNet(obj)) {
+-            gcWorker_->main();
++            recordWorkerTime(
++        &WorkerTimes::gc, &WorkerTimes::gc_calls, [&] { return gcWorker_->main(); });
+             didCheck = true;
+           }
+         }
+@@ -3275,14 +3359,16 @@
+     auto nextPin = routeNet_getNextDst(
+         ccMazeIdx1, ccMazeIdx2, mazeIdx2unConnPins, pinTaperBoxes);
+     path.clear();
+-    if (gridGraph_.search(connComps,
++    if (recordWorkerTime(&WorkerTimes::maze, &WorkerTimes::maze_calls, [&] {
++          return gridGraph_.search(connComps,
+                           nextPin,
+                           path,
+                           ccMazeIdx1,
+                           ccMazeIdx2,
+                           centerPt,
+                           mazeIdx2TaperBox,
+-                          route_with_jumpers)) {
++                          route_with_jumpers);
++        })) {
+       routeNet_postAstarUpdate(
+           path, connComps, unConnPins, mazeIdx2unConnPins, isFirstConn);
+       routeNet_postAstarWritePath(

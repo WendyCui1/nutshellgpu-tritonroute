@@ -1,0 +1,6 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -2324 +2324 @@
+-    return (edge_view ? edge_view->length : getEdgeLength(gridX, gridY, gridZ, dir))
++    return edgeLength
+            + (gridCost || apCost ? router_cfg_->GRIDCOST * edgeLength : 0)

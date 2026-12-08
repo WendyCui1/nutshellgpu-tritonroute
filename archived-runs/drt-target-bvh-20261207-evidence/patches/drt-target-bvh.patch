@@ -1,0 +1,141 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -63,13 +63,21 @@
+   return distance.x + distance.y + distance.z + bends;
+ }
+ 
++unsigned targetSetHeuristicMode()
++{
++  static const unsigned mode = [] {
++    const char* value = std::getenv("HW2_DRT_TARGET_SET_HEURISTIC");
++    if (value && (value[0] == '1' || value[0] == '2') && value[1] == '\0') {
++      return static_cast<unsigned>(value[0] - '0');
++    }
++    return 0u;
++  }();
++  return mode;
++}
++
+ bool useTargetSetHeuristic()
+ {
+-  static const bool enabled = [] {
+-    const char* value = std::getenv("HW2_DRT_TARGET_SET_HEURISTIC");
+-    return value && value[0] == '1' && value[1] == '\0';
+-  }();
+-  return enabled;
++  return targetSetHeuristicMode() != 0;
+ }
+ 
+ unsigned targetGeometryMode()
+@@ -116,6 +124,90 @@
+   // the gap and the layer used by the predicate.
+   std::vector<int8_t> forbidden;
+   std::vector<TargetDistances> points;
++  struct TreeNode
++  {
++    TargetDistances lower{}, upper{};
++    unsigned begin = 0, end = 0;
++    int left = -1, right = -1;
++  };
++  std::vector<TreeNode> tree;
++
++  void buildTargetTree()
++  {
++    tree.clear();
++    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) {
++      if (a.x != b.x) return a.x < b.x;
++      if (a.y != b.y) return a.y < b.y;
++      return a.z < b.z;
++    });
++    if (points.empty()) return;
++    auto build = [&](auto&& self, unsigned begin, unsigned end) -> int {
++      TreeNode node;
++      node.begin = begin;
++      node.end = end;
++      node.lower = {std::numeric_limits<frCoord>::max(),
++                    std::numeric_limits<frCoord>::max(),
++                    std::numeric_limits<frCoord>::max()};
++      node.upper = {std::numeric_limits<frCoord>::lowest(),
++                    std::numeric_limits<frCoord>::lowest(),
++                    std::numeric_limits<frCoord>::lowest()};
++      for (unsigned i = begin; i < end; ++i) {
++        const auto& p = points[i];
++        node.lower = {std::min(node.lower.x, p.x),
++                      std::min(node.lower.y, p.y),
++                      std::min(node.lower.z, p.z)};
++        node.upper = {std::max(node.upper.x, p.x),
++                      std::max(node.upper.y, p.y),
++                      std::max(node.upper.z, p.z)};
++      }
++      const int index = static_cast<int>(tree.size());
++      tree.push_back(node);
++      if (end - begin <= 4) return index;
++      const unsigned middle = begin + (end - begin) / 2;
++      const int left = self(self, begin, middle);
++      const int right = self(self, middle, end);
++      tree[index].left = left;
++      tree[index].right = right;
++      return index;
++    };
++    build(build, 0, points.size());
++  }
++
++  frCoord targetSetEstimate(frCoord x, frCoord y, frCoord z, frDirEnum dir) const
++  {
++    if (tree.empty()) return std::numeric_limits<frCoord>::max();
++    frCoord best = std::numeric_limits<frCoord>::max();
++    const auto bound = [&](const TreeNode& node) {
++      return targetGeometricEstimate(
++          {distanceToTargetAxis(x, node.lower.x, node.upper.x),
++           distanceToTargetAxis(y, node.lower.y, node.upper.y),
++           distanceToTargetAxis(z, node.lower.z, node.upper.z)}, dir);
++    };
++    auto query = [&](auto&& self, int index) -> void {
++      const auto& node = tree[index];
++      if (bound(node) >= best) return;
++      if (node.left < 0) {
++        for (unsigned i = node.begin; i < node.end; ++i) {
++          const auto& p = points[i];
++          best = std::min(best, targetGeometricEstimate(
++              {std::abs(x - p.x), std::abs(y - p.y), std::abs(z - p.z)}, dir));
++        }
++        return;
++      }
++      const auto left_bound = bound(tree[node.left]);
++      const auto right_bound = bound(tree[node.right]);
++      if (left_bound <= right_bound) {
++        self(self, node.left);
++        self(self, node.right);
++      } else {
++        self(self, node.right);
++        self(self, node.left);
++      }
++    };
++    query(query, 0);
++    return best;
++  }
++
+ 
+   bool isForbidden(frMIdx x, frMIdx y, frMIdx z,
+                    frCoord physical_x, frCoord physical_y)
+@@ -1651,7 +1743,9 @@
+   if (auto* target = active_target_geometry) {
+     const auto x = xCoords_[gridX], y = yCoords_[gridY];
+     const auto z = getZHeight(gridZ);
+-    if (useTargetSetHeuristic() && !target->points.empty()) {
++    if (targetSetHeuristicMode() == 2 && !target->tree.empty()) {
++      target_estimate = target->targetSetEstimate(x, y, z, dir);
++    } else if (useTargetSetHeuristic() && !target->points.empty()) {
+       frCost best = std::numeric_limits<frCost>::max();
+       for (const auto& point : target->points) {
+         const TargetDistances point_distance{std::abs(x - point.x),
+@@ -2385,6 +2479,9 @@
+                                      getZHeight(mi.z())});
+           }
+         }
++        if (targetSetHeuristicMode() == 2) {
++          target.buildTargetTree();
++        }
+       }
+       if (dstMazeIdx1.z() == dstMazeIdx2.z()) {
+         const auto z = dstMazeIdx1.z();

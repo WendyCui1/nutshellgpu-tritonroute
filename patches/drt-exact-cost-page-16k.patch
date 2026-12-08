@@ -1,0 +1,31 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -718,8 +718,8 @@
+       : shift_(shift), direct_frontier_(useDirectFrontier())
+   {
+     if constexpr (std::is_same_v<State, CompactWavefrontState>) {
+-      if (shift_ == 12 && useExactCostPage()) {
+-        exact_page_ = std::make_unique<ExactCostPage<State, 12>>();
++      if (shift_ == 14 && useExactCostPage()) {
++        exact_page_ = std::make_unique<ExactCostPage<State, 14>>();
+       }
+     }
+   }
+@@ -861,7 +861,7 @@
+                    buffered_, batches_);
+       std::fprintf(stderr, "HW2_DRT_BUCKET_STALE removed=%llu\n", stale_);
+       if (exact_page_) {
+-        std::fputs("HW2_DRT_EXACT_COST_PAGE width=4096\n", stderr);
++        std::fputs("HW2_DRT_EXACT_COST_PAGE width=16384\n", stderr);
+       }
+       if (direct_frontier_) {
+         std::fprintf(stderr, "HW2_DRT_DIRECT_FRONTIER popped=%llu\n", direct_count_);
+@@ -882,7 +882,7 @@
+   bool direct_is_top_ = false;
+   unsigned long long direct_count_ = 0;
+   frCost active_bucket_ = 0;
+-  std::unique_ptr<ExactCostPage<State, 12>> exact_page_;
++  std::unique_ptr<ExactCostPage<State, 14>> exact_page_;
+   std::vector<State> heap_;
+   std::map<frCost, std::vector<State>> pending_;
+   unsigned long long batches_ = 0;

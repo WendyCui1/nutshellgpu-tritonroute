@@ -1,0 +1,73 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -62,6 +62,15 @@
+   return distance.x + distance.y + distance.z + bends;
+ }
+ 
++bool useTargetSetHeuristic()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_TARGET_SET_HEURISTIC");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return enabled;
++}
++
+ unsigned targetGeometryMode()
+ {
+   static const unsigned enabled = [] {
+@@ -105,6 +114,7 @@
+   // These entries cannot outlive one attempt. A pin change may change both
+   // the gap and the layer used by the predicate.
+   std::vector<int8_t> forbidden;
++  std::vector<TargetDistances> points;
+ 
+   bool isForbidden(frMIdx x, frMIdx y, frMIdx z,
+                    frCoord physical_x, frCoord physical_y)
+@@ -1500,11 +1510,24 @@
+   if (auto* target = active_target_geometry) {
+     const auto x = xCoords_[gridX], y = yCoords_[gridY];
+     const auto z = getZHeight(gridZ);
+-    const TargetDistances distances{
+-        distanceToTargetAxis(x, target->lower.x, target->upper.x),
+-        distanceToTargetAxis(y, target->lower.y, target->upper.y),
+-        distanceToTargetAxis(z, target->lower.z, target->upper.z)};
+-    target_estimate = targetGeometricEstimate(distances, dir);
++    if (useTargetSetHeuristic() && !target->points.empty()) {
++      frCost best = std::numeric_limits<frCost>::max();
++      for (const auto& point : target->points) {
++        const TargetDistances point_distance{std::abs(x - point.x),
++                                             std::abs(y - point.y),
++                                             std::abs(z - point.z)};
++        const auto estimate = static_cast<frCost>(
++            targetGeometricEstimate(point_distance, dir));
++        best = std::min(best, estimate);
++      }
++      target_estimate = best;
++    } else {
++      const TargetDistances distances{
++          distanceToTargetAxis(x, target->lower.x, target->upper.x),
++          distanceToTargetAxis(y, target->lower.y, target->upper.y),
++          distanceToTargetAxis(z, target->lower.z, target->upper.z)};
++      target_estimate = targetGeometricEstimate(distances, dir);
++    }
+     if (target->isForbidden(gridX, gridY, gridZ, x, y)) {
+       const frCoord penalty = drWorker_->getDRIter() >= 3
+                                   ? 2 * ggMarkerCost_ * edgeLength
+@@ -2210,6 +2233,16 @@
+       target.upper = {xCoords_[dstMazeIdx2.x()], yCoords_[dstMazeIdx2.y()],
+                       getZHeight(dstMazeIdx2.z())};
+       target.verify = verifyTargetGeometry();
++      if (useTargetSetHeuristic()) {
++        target.points.reserve(nextPin->getAccessPatterns().size());
++        for (const auto& ap : nextPin->getAccessPatterns()) {
++          const auto mi = ap->getMazeIdx();
++          if (isValid(mi.x(), mi.y(), mi.z())) {
++            target.points.push_back({xCoords_[mi.x()], yCoords_[mi.y()],
++                                     getZHeight(mi.z())});
++          }
++        }
++      }
+       if (dstMazeIdx1.z() == dstMazeIdx2.z()) {
+         const auto z = dstMazeIdx1.z();
+         const auto layer_num = (z + 1) * 2;

@@ -1,0 +1,37 @@
+{
+  "upstream_commit": "9e1c33ea9244067b3b901b6d5e8bb653c08886fc",
+  "teacher_regular_files": 10985,
+  "matching_teacher_regular_files": 10977,
+  "byte_differences": [
+    "src/gui/resources/resource.qrc",
+    "src/ppl/src/munkres/README.txt",
+    "src/ppl/test/group_pins7.py",
+    "src/rcx/ext.ti",
+    "src/utl/test/tee_1.rptok",
+    "src/utl/test/tee_2.rptok",
+    "src/utl/test/tee_5.rptok",
+    "src/utl/test/tee_6.rptok"
+  ],
+  "build_differences_from_previous_recovery": [
+    {
+      "path": "src/pdn/BUILD",
+      "git_blob": "5f344351264363f8d6500f75a9dd0667083d9c1b"
+    },
+    {
+      "path": "src/pdn/test/BUILD",
+      "git_blob": "724a41359b667f0d6bc3176945ffa1a9e2a0c26b"
+    },
+    {
+      "path": "src/rsz/BUILD",
+      "git_blob": "5d20b293456cc81ba2f62d9dacb5308640626e1d"
+    },
+    {
+      "path": "src/rsz/test/BUILD",
+      "git_blob": "ac7641e2ba0ef56329419c8beaeb218cee957b5c"
+    },
+    {
+      "path": "src/web/BUILD",
+      "git_blob": "cf845366e4630b4b14b63e61ea783c2f9dae533f"
+    }
+  ]
+}

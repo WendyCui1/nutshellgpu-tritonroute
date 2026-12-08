@@ -1,0 +1,57 @@
+--- a/FlexGC_main.cpp
++++ b/FlexGC_main.cpp
+@@ -652,6 +652,38 @@
+   }
+ }
+ 
++// Integrate the canonical corner events over the marker. Cleaning merges
++// overlapping input shapes, so the integral is the area of their union.
++static bool hasRoutedArea(const gtl::polygon_90_set_data<frCoord>& polygons,
++                          const gtl::rectangle_data<frCoord>& marker)
++{
++  static_assert(sizeof(frCoord) <= 4);
++  const auto minor = polygons.orient();
++  const auto major = minor.get_perpendicular();
++  const auto lo = [&](auto axis) { return gtl::get(gtl::get(marker, axis), gtl::LOW); };
++  const auto hi = [&](auto axis) { return gtl::get(gtl::get(marker, axis), gtl::HIGH); };
++  const auto x0 = lo(major), x1 = hi(major);
++  const auto y0 = lo(minor), y1 = hi(minor);
++  polygons.clean();
++  std::uint64_t area = 0;
++  for (const auto& corner : polygons) {
++    const auto x = corner.first;
++    if (x >= x1) {
++      break;
++    }
++    const auto y = corner.second.first;
++    if (y >= y1) {
++      continue;
++    }
++    const auto dx = static_cast<std::uint64_t>(std::int64_t{x1} - std::max(x0, x));
++    const auto dy = static_cast<std::uint64_t>(std::int64_t{y1} - std::max(y0, y));
++    // The signed contributions cancel modulo 2^64. The actual area is at
++    // most (2^32 - 1)^2 for 32-bit coordinates, strictly below the modulus.
++    area += dx * dy * static_cast<std::uint64_t>(corner.second.second);
++  }
++  return area != 0;
++}
++
+ bool FlexGCWorker::Impl::checkMetalSpacing_short_skipFixed(
+     gcRect* rect1,
+     gcRect* rect2,
+@@ -667,12 +699,9 @@
+   if (gtl::delta(markerRect, gtl::VERTICAL) == 0) {
+     gtl::bloat(bloatMarkerRect, gtl::VERTICAL, 1);
+   }
+-  using boost::polygon::operators::operator&;
+-  auto& polys1 = net1->getPolygons(layerNum, false);
+-  auto intersection_polys1 = polys1 & bloatMarkerRect;
+-  auto& polys2 = net2->getPolygons(layerNum, false);
+-  auto intersection_polys2 = polys2 & bloatMarkerRect;
+-  return gtl::empty(intersection_polys1) && gtl::empty(intersection_polys2);
++  return !hasRoutedArea(net1->getPolygons(layerNum, false), bloatMarkerRect)
++         && (net1 == net2
++             || !hasRoutedArea(net2->getPolygons(layerNum, false), bloatMarkerRect));
+ }
+ 
+ bool FlexGCWorker::Impl::checkMetalSpacing_short_skipSameNet(

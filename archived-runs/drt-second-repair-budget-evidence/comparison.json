@@ -1,0 +1,42 @@
+{
+  "reference": "/gemini/code/HW2-competition-h20-20261203/results/drt-priority-initial-node2-v1/course-fresh-clip5-rss",
+  "reference_metrics": {
+    "total_cells": "24275",
+    "chip_area_um2": "879206.28",
+    "time_synth": "105.67",
+    "time_floorplan": "5.04",
+    "time_placement": "15.10",
+    "time_cts": "20.14",
+    "time_global_route": "15.10",
+    "time_detail_route": "473.15",
+    "time_rcx": "10.07",
+    "time_sta": "10.07",
+    "time_gds_write": "15.12",
+    "WNS": "-266.70",
+    "TNS": "-389309.00",
+    "DRV_count": "0",
+    "DRC_result": "NA",
+    "LVS_result": "NA"
+  },
+  "result": {
+    "total_cells": "24275",
+    "chip_area_um2": "879206.28",
+    "time_synth": "NA",
+    "time_floorplan": "NA",
+    "time_placement": "NA",
+    "time_cts": "NA",
+    "time_global_route": "NA",
+    "time_detail_route": "483.26",
+    "time_rcx": "10.07",
+    "time_sta": "10.07",
+    "time_gds_write": "15.12",
+    "WNS": "-266.43",
+    "TNS": "-389045.25",
+    "DRV_count": "0",
+    "DRC_result": "NA",
+    "LVS_result": "NA"
+  },
+  "min_access": 2,
+  "first_repair": 3,
+  "second_repair": 4
+}

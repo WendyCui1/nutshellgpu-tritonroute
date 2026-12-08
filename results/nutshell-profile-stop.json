@@ -1,0 +1,7 @@
+{
+  "status": "intentionally_stopped_diagnostic",
+  "reason": "Concurrent compilation invalidates formal timing; preserve outputs and free CPU for matched build.",
+  "time_unix": 1796237608.5712912,
+  "parent_pid": 7789,
+  "route_pid": 10815
+}

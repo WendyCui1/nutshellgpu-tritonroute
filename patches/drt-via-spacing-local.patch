@@ -1,0 +1,42 @@
+--- a/FlexDR_maze.cpp
++++ b/FlexDR_maze.cpp
+@@ -842,7 +842,8 @@
+   frCoord prl = isCurrPs ? (length2_mar) : std::min(length1, length2_mar);
+   bool use_min_spacing
+       = isBlockage && router_cfg_->USEMINSPACING_OBS && !isFatVia;
+-  frCoord bloatDist = getTech()->getLayer(lNum)->getMinSpacingValue(
++  auto* layer = getTech()->getLayer(lNum);
++  frCoord bloatDist = layer->getMinSpacingValue(
+       width1, width2, prl, use_min_spacing);
+   bloatDist = std::max(minSpacing, bloatDist);
+   frCoord bloatDistEolX = 0;
+@@ -872,6 +873,12 @@
+   odb::Rect tmpBx;
+   frSquaredDistance distSquare = 0;
+   frCoord dx, dy;
++  // At this call site only PRL can vary between grid points.
++  auto* spacing = layer->getMinSpacing();
++  const bool fixedSpacing = use_min_spacing || !spacing
++      || spacing->typeId() == frConstraintTypeEnum::frcSpacingConstraint;
++  frCoord cachedPrl = prl;
++  frCoord reqDist = bloatDist;
+   frVia sVia;
+   frMIdx zIdx = isUpperVia ? z : z - 1;
+   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
+@@ -909,11 +916,11 @@
+           }
+         }
+       }
+-      bool use_min_spacing
+-          = isBlockage && router_cfg_->USEMINSPACING_OBS && !isFatVia;
+-      frCoord reqDist = getTech()->getLayer(lNum)->getMinSpacingValue(
+-          width1, width2, prl, use_min_spacing);
+-      reqDist = std::max(reqDist, minSpacing);
++      if (!fixedSpacing && prl != cachedPrl) {
++        cachedPrl = prl;
++        reqDist = std::max(minSpacing, layer->getMinSpacingValue(
++            width1, width2, prl, use_min_spacing));
++      }
+       if (distSquare < (frSquaredDistance) reqDist * reqDist) {
+         switch (type) {
+           case subRouteShape:

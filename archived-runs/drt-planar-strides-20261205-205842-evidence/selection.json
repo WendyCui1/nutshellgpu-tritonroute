@@ -1,0 +1,71 @@
+{
+  "selected": "fused_planar_strides",
+  "flags": [
+    "HW2_DRT_GROUP_EDGE_LOADS=1",
+    "HW2_DRT_FIXED_CORNER_INDEX=1",
+    "HW2_DRT_PREDECESSOR_STORAGE=2",
+    "HW2_DRT_WAVEFRONT_MEMO=1",
+    "HW2_DRT_BUCKET_QUEUE=2",
+    "HW2_DRT_BUCKET_STALE=1",
+    "HW2_DRT_INDEXED_NEIGHBORS=1",
+    "HW2_DRT_INTEGER_TRACEBACK=1",
+    "HW2_DRT_COMPACT_WAVEFRONT=1",
+    "HW2_DRT_SHARED_PARENT_COMMIT=1",
+    "HW2_DRT_REUSE_EDGE_VIEW=1",
+    "HW2_DRT_DIRECT_FRONTIER=1",
+    "HW2_DRT_COMPACT_MEMO=1",
+    "HW2_DRT_PLANAR_STRIDES=1"
+  ],
+  "selection_scope": "geometric mean of matched worker routing-loop speed ratios",
+  "workers": [
+    "initial",
+    "repair"
+  ],
+  "comparisons": {
+    "fused_planar_strides": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1",
+        "HW2_DRT_SHARED_PARENT_COMMIT=1",
+        "HW2_DRT_REUSE_EDGE_VIEW=1",
+        "HW2_DRT_DIRECT_FRONTIER=1",
+        "HW2_DRT_COMPACT_MEMO=1",
+        "HW2_DRT_PLANAR_STRIDES=1"
+      ],
+      "worker_ratios": [
+        2.42721933416532,
+        2.1214654782866016
+      ],
+      "mean_ratio": 2.2691985425831556
+    },
+    "fused_release": {
+      "flags": [
+        "HW2_DRT_GROUP_EDGE_LOADS=1",
+        "HW2_DRT_FIXED_CORNER_INDEX=1",
+        "HW2_DRT_PREDECESSOR_STORAGE=2",
+        "HW2_DRT_WAVEFRONT_MEMO=1",
+        "HW2_DRT_BUCKET_QUEUE=2",
+        "HW2_DRT_BUCKET_STALE=1",
+        "HW2_DRT_INDEXED_NEIGHBORS=1",
+        "HW2_DRT_INTEGER_TRACEBACK=1",
+        "HW2_DRT_COMPACT_WAVEFRONT=1",
+        "HW2_DRT_SHARED_PARENT_COMMIT=1",
+        "HW2_DRT_REUSE_EDGE_VIEW=1",
+        "HW2_DRT_DIRECT_FRONTIER=1",
+        "HW2_DRT_COMPACT_MEMO=1"
+      ],
+      "worker_ratios": [
+        2.2606466629339437,
+        2.001861576758489
+      ],
+      "mean_ratio": 2.1273226584499967
+    }
+  }
+}

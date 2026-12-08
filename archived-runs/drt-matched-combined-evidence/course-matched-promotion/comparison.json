@@ -1,0 +1,51 @@
+{
+  "access": 1,
+  "repair_limit": 2,
+  "base": {
+    "total_cells": "24275",
+    "chip_area_um2": "879206.28",
+    "time_synth": "105.67",
+    "time_floorplan": "5.04",
+    "time_placement": "15.10",
+    "time_cts": "20.14",
+    "time_global_route": "15.10",
+    "time_detail_route": "473.15",
+    "time_rcx": "10.07",
+    "time_sta": "10.07",
+    "time_gds_write": "15.12",
+    "WNS": "-266.70",
+    "TNS": "-389309.00",
+    "DRV_count": "0",
+    "DRC_result": "NA",
+    "LVS_result": "NA"
+  },
+  "candidate": {
+    "total_cells": "24275",
+    "chip_area_um2": "879206.28",
+    "time_synth": "NA",
+    "time_floorplan": "NA",
+    "time_placement": "NA",
+    "time_cts": "NA",
+    "time_global_route": "NA",
+    "time_detail_route": "543.62",
+    "time_rcx": "10.07",
+    "time_sta": "10.07",
+    "time_gds_write": "15.12",
+    "WNS": "-265.94",
+    "TNS": "-345262.88",
+    "DRV_count": "0",
+    "DRC_result": "NA",
+    "LVS_result": "NA"
+  },
+  "screens": {
+    "pin_medians_s": {
+      "1": 22.567689,
+      "2": 51.692078
+    },
+    "first_three_saved_s": 15.163693999999964,
+    "remaining_markers": [
+      522,
+      721
+    ]
+  }
+}

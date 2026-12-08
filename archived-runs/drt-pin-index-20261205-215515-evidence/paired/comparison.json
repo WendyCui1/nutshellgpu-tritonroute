@@ -1,0 +1,16 @@
+{
+  "scope": "pin_access only",
+  "times_s": {
+    "baseline": [
+      136.729468,
+      131.7393
+    ],
+    "corner": [
+      59.317896,
+      59.309356
+    ]
+  },
+  "speedup": 2.2631289478070347,
+  "same_pin_counts": true,
+  "identical_pin_access_odb": true
+}

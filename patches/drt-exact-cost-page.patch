@@ -1,0 +1,244 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -14,6 +14,7 @@
+ #include <iterator>
+ #include <limits>
+ #include <map>
++#include <memory>
+ #include <optional>
+ #include <string>
+ #include <type_traits>
+@@ -654,6 +655,113 @@
+   return enabled;
+ }
+ 
++bool useExactCostPage()
++{
++  static const bool enabled = [] {
++    const char* value = std::getenv("HW2_DRT_EXACT_COST_PAGE");
++    return value && value[0] == '1' && value[1] == '\0';
++  }();
++  return enabled;
++}
++
++template <typename State, unsigned Shift>
++class ExactCostPage
++{
++  static_assert(Shift >= 6 && Shift <= 12);
++  static constexpr unsigned size = 1u << Shift;
++
++ public:
++  bool empty() const { return groups_ == 0; }
++
++  void clear()
++  {
++    auto groups = groups_;
++    while (groups) {
++      const auto group = std::countr_zero(groups);
++      groups &= groups - 1;
++      auto bins = occupied_[group];
++      while (bins) {
++        const auto offset = std::countr_zero(bins);
++        bins &= bins - 1;
++        bins_[64 * group + offset].clear();
++      }
++      occupied_[group] = 0;
++    }
++    groups_ = 0;
++    first_ = size;
++  }
++
++  void push(const State& state)
++  {
++    auto& bin = append(state);
++    std::push_heap(bin.begin(), bin.end());
++  }
++
++  // Move a coarse bucket into the active page in linear time. Each exact
++  // priority needs only a small heap for the original secondary keys.
++  void load(const std::vector<State>& batch)
++  {
++    for (const auto& state : batch) {
++      append(state);
++    }
++    auto groups = groups_;
++    while (groups) {
++      const auto group = std::countr_zero(groups);
++      groups &= groups - 1;
++      auto bins = occupied_[group];
++      while (bins) {
++        const auto offset = std::countr_zero(bins);
++        bins &= bins - 1;
++        auto& bin = bins_[64 * group + offset];
++        std::make_heap(bin.begin(), bin.end());
++      }
++    }
++  }
++
++  const State& top() const { return bins_[first_].front(); }
++
++  void pop()
++  {
++    auto& bin = bins_[first_];
++    std::pop_heap(bin.begin(), bin.end());
++    bin.pop_back();
++    if (bin.empty()) {
++      const auto group = first_ >> 6;
++      auto& occupied = occupied_[group];
++      occupied &= ~(uint64_t{1} << (first_ & 63));
++      if (occupied == 0) {
++        groups_ &= ~(uint64_t{1} << group);
++      }
++      if (groups_) {
++        const auto next_group = std::countr_zero(groups_);
++        first_ = 64 * next_group + std::countr_zero(occupied_[next_group]);
++      } else {
++        first_ = size;
++      }
++    }
++  }
++
++ private:
++  std::vector<State>& append(const State& state)
++  {
++    const unsigned index = state.getCost() & (size - 1);
++    auto& bin = bins_[index];
++    if (bin.empty()) {
++      const auto group = index >> 6;
++      occupied_[group] |= uint64_t{1} << (index & 63);
++      groups_ |= uint64_t{1} << group;
++      first_ = std::min(first_, index);
++    }
++    bin.push_back(state);
++    return bin;
++  }
++
++  std::array<std::vector<State>, size> bins_;
++  std::array<uint64_t, size / 64> occupied_{};
++  uint64_t groups_ = 0;
++  unsigned first_ = size;
++};
++
+ template <typename State>
+ class BufferedWavefront
+ {
+@@ -661,11 +769,19 @@
+   explicit BufferedWavefront(unsigned shift)
+       : shift_(shift), direct_frontier_(useDirectFrontier())
+   {
++    if constexpr (std::is_same_v<State, CompactWavefrontState>) {
++      if (shift_ == 12 && useExactCostPage()) {
++        exact_page_ = std::make_unique<ExactCostPage<State, 12>>();
++      }
++    }
+   }
+ 
+   void reset(bool trace)
+   {
+     active_bucket_ = 0;
++    if (exact_page_) {
++      exact_page_->clear();
++    }
+     heap_.clear();
+     pending_.clear();
+     trace_ = trace;
+@@ -718,10 +834,23 @@
+       if (trace_) {
+         ++buffered_;
+       }
++    } else if (exact_page_ && bucket == active_bucket_) {
++      exact_page_->push(state);
+     } else {
++      // A late state below the active page outranks all of its bins.
+       heap_.emplace_back(state);
+       std::push_heap(heap_.begin(), heap_.end());
+     }
++  }
++
++  bool emptyActive() const
++  {
++    return heap_.empty() && (!exact_page_ || exact_page_->empty());
++  }
++
++  const State& activeTop() const
++  {
++    return heap_.empty() ? exact_page_->top() : heap_.front();
+   }
+ 
+  public:
+@@ -735,7 +864,7 @@
+     if (direct_ && is_closed(*direct_)) {
+       direct_.reset();
+     }
+-    while (heap_.empty() && !pending_.empty()) {
++    while (emptyActive() && !pending_.empty()) {
+       auto batch = pending_.begin();
+       // Each buffered bucket has strictly greater cost than all lower buckets.
+       if (direct_ && (direct_->getCost() >> shift_) < batch->first) {
+@@ -752,22 +881,27 @@
+           stale_ += removed;
+         }
+       }
+-      std::make_heap(heap_.begin(), heap_.end());
++      if (exact_page_) {
++        exact_page_->load(heap_);
++        heap_.clear();
++      } else {
++        std::make_heap(heap_.begin(), heap_.end());
++      }
+       if (trace_) {
+         ++batches_;
+       }
+     }
+     // The same comparison decides between the active heap and the surviving
+     // child. Fully tied states expand identically on this eligible queue.
+-    direct_is_top_ = direct_ && (heap_.empty() || !(*direct_ < heap_.front()));
++    direct_is_top_ = direct_ && (emptyActive() || !(*direct_ < activeTop()));
+     if (!direct_is_top_ && direct_) {
+       pushBuffered(*direct_);
+       direct_.reset();
+     }
+-    return direct_is_top_ || !heap_.empty();
+-  }
+-
+-  const State& top() const { return direct_is_top_ ? *direct_ : heap_.front(); }
++    return direct_is_top_ || !emptyActive();
++  }
++
++  const State& top() const { return direct_is_top_ ? *direct_ : activeTop(); }
+ 
+   void pop()
+   {
+@@ -784,8 +918,12 @@
+       }
+       return;
+     }
+-    std::pop_heap(heap_.begin(), heap_.end());
+-    heap_.pop_back();
++    if (heap_.empty()) {
++      exact_page_->pop();
++    } else {
++      std::pop_heap(heap_.begin(), heap_.end());
++      heap_.pop_back();
++    }
+   }
+ 
+   void finish()
+@@ -799,6 +937,9 @@
+       std::fprintf(stderr, "HW2_DRT_BUCKET_QUEUE buffered=%llu batches=%llu\n",
+                    buffered_, batches_);
+       std::fprintf(stderr, "HW2_DRT_BUCKET_STALE removed=%llu\n", stale_);
++      if (exact_page_) {
++        std::fputs("HW2_DRT_EXACT_COST_PAGE width=4096\n", stderr);
++      }
+       if (direct_frontier_) {
+         std::fprintf(stderr, "HW2_DRT_DIRECT_FRONTIER popped=%llu\n", direct_count_);
+       }
+@@ -819,6 +960,7 @@
+   bool direct_is_top_ = false;
+   unsigned long long direct_count_ = 0;
+   frCost active_bucket_ = 0;
++  std::unique_ptr<ExactCostPage<State, 12>> exact_page_;
+   std::vector<State> heap_;
+   std::map<frCost, std::vector<State>> pending_;
+   unsigned long long batches_ = 0;

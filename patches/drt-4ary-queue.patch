@@ -1,0 +1,116 @@
+--- results/drt-4ary-exact-page-20261207/FlexGridGraph_maze_original.cpp	2026-12-07 04:19:23
++++ results/drt-4ary-exact-page-20261207/FlexGridGraph_maze_4ary.cpp	2026-12-07 05:03:33
+@@ -626,7 +626,7 @@
+   void push(const State& state)
+   {
+     auto& bin = append(state);
+-    std::push_heap(bin.begin(), bin.end());
++    pushHeap4(bin);
+   }
+ 
+   // Move a coarse bucket into the active page in linear time. Each exact
+@@ -649,7 +649,7 @@
+           const auto offset = std::countr_zero(bins);
+           bins &= bins - 1;
+           auto& bin = bins_[64 * group + offset];
+-          std::make_heap(bin.begin(), bin.end());
++          makeHeap4(bin);
+         }
+       }
+     }
+@@ -660,7 +660,7 @@
+   void pop()
+   {
+     auto& bin = bins_[first_];
+-    std::pop_heap(bin.begin(), bin.end());
++    popHeap4(bin);
+     bin.pop_back();
+     if (bin.empty()) {
+       const auto group = first_ >> 6;
+@@ -685,6 +685,86 @@
+   }
+ 
+  private:
++  static void siftDown4(std::vector<State>& heap, std::size_t hole,
++                        std::size_t count)
++  {
++    while (true) {
++      const auto first = 4 * hole + 1;
++      if (first >= count) {
++        return;
++      }
++      auto best = first;
++      const auto end = std::min(count, first + 4);
++      for (auto child = first + 1; child < end; ++child) {
++        if (heap[best] < heap[child]) {
++          best = child;
++        }
++      }
++      if (!(heap[hole] < heap[best])) {
++        return;
++      }
++      std::swap(heap[hole], heap[best]);
++      hole = best;
++    }
++  }
++
++  static void pushHeap4(std::vector<State>& heap)
++  {
++    State value = std::move(heap.back());
++    auto child = heap.size() - 1;
++    while (child > 0) {
++      const auto parent = (child - 1) / 4;
++      if (!(heap[parent] < value)) {
++        break;
++      }
++      heap[child] = std::move(heap[parent]);
++      child = parent;
++    }
++    heap[child] = std::move(value);
++  }
++
++  static void popHeap4(std::vector<State>& heap)
++  {
++    if (heap.size() < 2) {
++      return;
++    }
++    State result = std::move(heap.front());
++    State value = std::move(heap.back());
++    const auto count = heap.size() - 1;
++    siftDown4(heap, 0, count);
++    auto hole = std::size_t{0};
++    while (true) {
++      const auto first = 4 * hole + 1;
++      if (first >= count) {
++        break;
++      }
++      auto best = first;
++      const auto end = std::min(count, first + 4);
++      for (auto child = first + 1; child < end; ++child) {
++        if (heap[best] < heap[child]) {
++          best = child;
++        }
++      }
++      if (!(value < heap[best])) {
++        break;
++      }
++      heap[hole] = std::move(heap[best]);
++      hole = best;
++    }
++    heap[hole] = std::move(value);
++    heap.back() = std::move(result);
++  }
++
++  static void makeHeap4(std::vector<State>& heap)
++  {
++    if (heap.size() < 2) {
++      return;
++    }
++    for (auto start = (heap.size() - 2) / 4 + 1; start > 0; --start) {
++      siftDown4(heap, start - 1, heap.size());
++    }
++  }
++
+   std::vector<State>& append(const State& state)
+   {
+     const unsigned index = state.getCost() & (size - 1);

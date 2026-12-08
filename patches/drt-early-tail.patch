@@ -1,0 +1,39 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -5,6 +5,7 @@
+ #include <bitset>
+ #include <cmath>
+ #include <cstdint>
++#include <cstdlib>
+ #include <iostream>
+ #include <iterator>
+ #include <limits>
+@@ -87,6 +88,28 @@
+   int gridX = currGrid.x();
+   int gridY = currGrid.y();
+   int gridZ = currGrid.z();
++
++  if constexpr (WAVEFRONTBUFFERSIZE == 2) {
++    static const bool early_tail_rejection = [] {
++      const char* enabled = std::getenv("HW2_DRT_EARLY_TAIL_REJECTION");
++      return enabled && enabled[0] == '1' && enabled[1] == '\0';
++    }();
++    if (early_tail_rejection && !debug_
++        && drWorker_->getDRIter() < debugMazeIter) {
++      const auto oldest_dir = static_cast<frDirEnum>(
++          currGrid.getBackTraceBuffer().to_ulong() >> DIRBITSIZE);
++      if (oldest_dir != frDirEnum::UNKNOWN) {
++        // Reversing the new step returns to the current node. Reversing
++        // its last step reaches the same tail as getTailIdx on the child.
++        frMIdx tail_x = gridX, tail_y = gridY, tail_z = gridZ;
++        getPrevGrid(tail_x, tail_y, tail_z, currGrid.getLastDir());
++        const auto committed = getPrevAstarNodeDir({tail_x, tail_y, tail_z});
++        if (committed != frDirEnum::UNKNOWN && committed != oldest_dir) {
++          return;
++        }
++      }
++    }
++  }
+ 
+   getNextGrid(gridX, gridY, gridZ, dir);
+ 

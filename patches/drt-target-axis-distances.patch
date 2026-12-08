@@ -1,0 +1,44 @@
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -149,6 +149,7 @@
+ struct TargetGeometry
+ {
+   TargetDistances lower{}, upper{};
++  std::vector<frCoord> x_distance, y_distance, z_distance;
+   frTechObject* tech = nullptr;
+   frMIdx rule_layer = -1;
+   bool along_x = false;
+@@ -1737,11 +1738,9 @@
+   frCost target_estimate = 0;
+   if (auto* target = active_target_geometry) {
+     const auto x = xCoords_[gridX], y = yCoords_[gridY];
+-    const auto z = getZHeight(gridZ);
+-    const TargetDistances distances{
+-        distanceToTargetAxis(x, target->lower.x, target->upper.x),
+-        distanceToTargetAxis(y, target->lower.y, target->upper.y),
+-        distanceToTargetAxis(z, target->lower.z, target->upper.z)};
++    const TargetDistances distances{target->x_distance[gridX],
++                                    target->y_distance[gridY],
++                                    target->z_distance[gridZ]};
+     target_estimate = targetGeometricEstimate(distances, dir);
+     if (target->isForbidden(gridX, gridY, gridZ, x, y)) {
+       const frCoord penalty = drWorker_->getDRIter() >= 3
+@@ -2472,6 +2471,18 @@
+                       getZHeight(dstMazeIdx1.z())};
+       target.upper = {xCoords_[dstMazeIdx2.x()], yCoords_[dstMazeIdx2.y()],
+                       getZHeight(dstMazeIdx2.z())};
++      target.x_distance.reserve(xDim);
++      target.y_distance.reserve(yDim);
++      target.z_distance.reserve(zDim);
++      for (int x = 0; x < xDim; ++x) {
++        target.x_distance.push_back(distanceToTargetAxis(xCoords_[x], target.lower.x, target.upper.x));
++      }
++      for (int y = 0; y < yDim; ++y) {
++        target.y_distance.push_back(distanceToTargetAxis(yCoords_[y], target.lower.y, target.upper.y));
++      }
++      for (int z = 0; z < zDim; ++z) {
++        target.z_distance.push_back(distanceToTargetAxis(getZHeight(z), target.lower.z, target.upper.z));
++      }
+       target.verify = verifyTargetGeometry();
+       if (dstMazeIdx1.z() == dstMazeIdx2.z()) {
+         const auto z = dstMazeIdx1.z();

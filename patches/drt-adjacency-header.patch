@@ -1,0 +1,53 @@
+--- a/src/drt/src/dr/FlexGridGraph.h
++++ b/src/drt/src/dr/FlexGridGraph.h
+@@ -473,14 +473,20 @@
+         switch (dir) {
+           case frDirEnum::E:
+             node.hasEastEdge = true;
++            node.adjacent |= (1u << static_cast<unsigned>(dir));
++            nodes_[getIdx(x + 1, y, z)].adjacent |= (1u << static_cast<unsigned>(frDirEnum::W));
+             sol = true;
+             break;
+           case frDirEnum::N:
+             node.hasNorthEdge = true;
++            node.adjacent |= (1u << static_cast<unsigned>(dir));
++            nodes_[getIdx(x, y + 1, z)].adjacent |= (1u << static_cast<unsigned>(frDirEnum::S));
+             sol = true;
+             break;
+           case frDirEnum::U:
+             node.hasUpEdge = true;
++            node.adjacent |= (1u << static_cast<unsigned>(dir));
++            nodes_[getIdx(x, y, z + 1)].adjacent |= (1u << static_cast<unsigned>(frDirEnum::D));
+             sol = true;
+             break;
+           default:;
+@@ -500,14 +506,20 @@
+       switch (dir) {
+         case frDirEnum::E:
+           node.hasEastEdge = false;
++          node.adjacent &= ~(1u << static_cast<unsigned>(dir));
++          nodes_[getIdx(x + 1, y, z)].adjacent &= ~(1u << static_cast<unsigned>(frDirEnum::W));
+           sol = true;
+           break;
+         case frDirEnum::N:
+           node.hasNorthEdge = false;
++          node.adjacent &= ~(1u << static_cast<unsigned>(dir));
++          nodes_[getIdx(x, y + 1, z)].adjacent &= ~(1u << static_cast<unsigned>(frDirEnum::S));
+           sol = true;
+           break;
+         case frDirEnum::U:
+           node.hasUpEdge = false;
++          node.adjacent &= ~(1u << static_cast<unsigned>(dir));
++          nodes_[getIdx(x, y, z + 1)].adjacent &= ~(1u << static_cast<unsigned>(frDirEnum::D));
+           sol = true;
+           break;
+         default:;
+@@ -1188,6 +1200,8 @@
+     frUInt4 fixedShapeCostPlanarHorzNDR : cost_bits;
+     // Byte 13
+     frUInt4 fixedShapeCostPlanarVertNDR : cost_bits;
++    // Both endpoints carry their outgoing directions in the existing padding.
++    frUInt4 adjacent : 8;
+   };
+ #ifndef DEBUG_DRT_UNDERFLOW
+   static_assert(sizeof(Node) == 16);

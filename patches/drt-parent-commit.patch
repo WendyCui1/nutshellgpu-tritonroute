@@ -1,0 +1,100 @@
+--- a/src/drt/src/dr/FlexGridGraph.h
++++ b/src/drt/src/dr/FlexGridGraph.h
+@@ -1414,12 +1414,18 @@
+   bool isExpandable(const FlexWavefrontGrid& currGrid, frDirEnum dir) const;
+   FlexMazeIdx getTailIdx(const FlexMazeIdx& currIdx,
+                          const FlexWavefrontGrid& currGrid) const;
++  struct ParentTraceback
++  {
++    FlexMazeIdx tail;
++    bool committed = false;
++  };
+   void expand(FlexWavefrontGrid& currGrid,
+               const frDirEnum& dir,
+               const FlexMazeIdx& dstMazeIdx1,
+               const FlexMazeIdx& dstMazeIdx2,
+               const odb::Point& centerPt,
+-              bool route_with_jumpers);
++              bool route_with_jumpers,
++              ParentTraceback* parent_trace = nullptr);
+   bool hasAlignedUpDefTrack(
+       frLayerNum layerNum,
+       const std::map<frLayerNum, frTrackPattern*>& xSubMap,
+--- a/src/drt/src/dr/FlexGridGraph_maze.cpp
++++ b/src/drt/src/dr/FlexGridGraph_maze.cpp
+@@ -711,7 +711,8 @@
+                            const FlexMazeIdx& dstMazeIdx1,
+                            const FlexMazeIdx& dstMazeIdx2,
+                            const odb::Point& centerPt,
+-                           bool route_with_jumpers)
++                           bool route_with_jumpers,
++                           ParentTraceback* parent_trace)
+ {
+   frCost nextEstCost, nextPathCost;
+   int gridX = currGrid.x();
+@@ -860,14 +861,21 @@
+     tailIdx = getTailIdx(nextIdx, nextWavefrontGrid);
+   }
+   if (tailDir != frDirEnum::UNKNOWN) {
+-    if (integer_traceback) {
++    if (parent_trace) {
++      tailIdx = parent_trace->tail;
++    } else if (integer_traceback) {
+       auto tail_x = currGrid.x(), tail_y = currGrid.y(), tail_z = currGrid.z();
+       getPrevGrid(tail_x, tail_y, tail_z, currGrid.getLastDir());
+       tailIdx.set(tail_x, tail_y, tail_z);
+     }
+-    if (getPrevAstarNodeDir(tailIdx) == frDirEnum::UNKNOWN
++    if (parent_trace || getPrevAstarNodeDir(tailIdx) == frDirEnum::UNKNOWN
+         || getPrevAstarNodeDir(tailIdx) == tailDir) {
+-      setPrevAstarNodeDir(tailIdx.x(), tailIdx.y(), tailIdx.z(), tailDir);
++      if (!parent_trace || !parent_trace->committed) {
++        setPrevAstarNodeDir(tailIdx.x(), tailIdx.y(), tailIdx.z(), tailDir);
++        if (parent_trace) {
++          parent_trace->committed = true;
++        }
++      }
+       if (debug_) {
+         nextWavefrontGrid.setId(curr_id_++);
+         nextWavefrontGrid.setParentId(currGrid.getId());
+@@ -914,6 +922,30 @@
+   }();
+   if (indexed_neighbors && !ndr_ && !debug_ && !graphics_) {
+     const auto x = currGrid.x(), y = currGrid.y(), z = currGrid.z();
++    static const bool shared_parent_commit = [] {
++      const char* mode = std::getenv("HW2_DRT_SHARED_PARENT_COMMIT");
++      return mode && mode[0] == '1' && mode[1] == '\0';
++    }();
++    ParentTraceback parent_trace;
++    ParentTraceback* shared = nullptr;
++    if (shared_parent_commit && useIntegerTraceback()
++        && drWorker_->getDRIter() < debugMazeIter) {
++      const auto direction = static_cast<frDirEnum>(
++          currGrid.getBackTraceBuffer().to_ulong() >> DIRBITSIZE);
++      if (direction != frDirEnum::UNKNOWN) {
++        auto tx = x, ty = y, tz = z;
++        getPrevGrid(tx, ty, tz, currGrid.getLastDir());
++        parent_trace.tail.set(tx, ty, tz);
++        const auto previous = getPrevAstarNodeDir(parent_trace.tail);
++        if (previous != frDirEnum::UNKNOWN && previous != direction) {
++          return;
++        }
++        parent_trace.committed = previous == direction;
++        // An unknown tail is still written inside the first eligible child.
++        // Later children cannot commit a different direction for this tail.
++        shared = &parent_trace;
++      }
++    }
+     const auto source = getIdx(x, y, z);
+     const auto immediate_reversal = static_cast<frDirEnum>(
+         OPPOSITEDIR - static_cast<int>(currGrid.getLastDir()));
+@@ -943,7 +975,8 @@
+                 ? (prevDirs_[bits] || prevDirs_[bits + 1] || prevDirs_[bits + 2])
+                 : prev_dir_bytes_[dest] != 0;
+       if (!has_predecessor) {
+-        expand(currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
++        expand(currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt,
++               route_with_jumpers, shared);
+       }
+     }
+     return;
